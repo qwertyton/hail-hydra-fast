@@ -186,9 +186,7 @@ bool RagnarokBot::handle_auto_battle(const cv::Mat& screen) {
   }
   if (_brave_proceed_pressed) return false;
   // ถ้ามีปุ่ม "ดำเนินการ" (เช่น ในสนาม Brave Trials) ห้ามแตะปุ่มอัตโนมัติ -> ให้ handle_popups กด "ดำเนินการ" แทน
-  for (const auto& name : PROCEED_BTN_TEMPLATES) {
-    if (vision->exists(name) && vision->find(screen, name).has_value()) return false;
-  }
+  if (find_any(screen, PROCEED_BTN_TEMPLATES)) return false;
   if (has_quest_tracker(screen) && !in_trial_dungeon(screen)) {
     _no_quest_frames = 0;
     return false;

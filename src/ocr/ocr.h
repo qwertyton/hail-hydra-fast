@@ -22,13 +22,13 @@ std::string normalize_text(std::string_view text);
 std::string ocr_normalize_text(std::string_view text);
 
 // Port of bot/ocr.py + bot/ocr.ps1 with two backends:
-//   "powershell" (default through Phase 5) — spawn powershell.exe + bot/ocr.ps1
-//   "winrt" / "auto" — in-process Windows.Media.Ocr via C++/WinRT, falling back
-//                      to the PowerShell backend if the engine cannot be created
-//                      or throws.
+//   "powershell" — spawn powershell.exe + bot/ocr.ps1 (legacy Python path)
+//   "winrt" / "auto" (Phase 6 default) — in-process Windows.Media.Ocr via
+//                      C++/WinRT, falling back to the PowerShell backend if the
+//                      engine cannot be created or throws.
 class OcrEngine {
  public:
-  explicit OcrEngine(std::string backend = "powershell",
+  explicit OcrEngine(std::string backend = "auto",
                      std::filesystem::path ocr_script = {});
 
   std::vector<OcrLine> recognize(const cv::Mat& image, double timeout_sec = 10.0);

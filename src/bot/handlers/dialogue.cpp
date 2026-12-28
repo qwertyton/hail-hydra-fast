@@ -31,46 +31,36 @@ bool RagnarokBot::handle_dialogue(const cv::Mat& screen) {
 
 bool RagnarokBot::handle_quiz(const cv::Mat& screen) {
   // เจอคำถามแบบตัวเลือก (เช่น ข้อสอบเปลี่ยนอาชีพ) -> คลิกคำตอบที่ถูกของอาชีพที่เลือก
-  for (const auto& name : QUIZ_ANSWER_TEMPLATES) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (m) {
-      log_info(fmt("ตอบคำถาม: '%s'", name.c_str()));
-      tap(*m);
-      sleep_human(0.8, 1.4);
-      return true;
-    }
+  if (auto m = find_any(screen, QUIZ_ANSWER_TEMPLATES)) {
+    log_info(fmt("ตอบคำถาม: '%s'", m->name.c_str()));
+    tap(*m);
+    sleep_human(0.8, 1.4);
+    return true;
   }
   return false;
 }
 
 bool RagnarokBot::handle_dialogue_choice(const cv::Mat& screen) {
   // บทสนทนาที่มีปุ่มตัวเลือกด้านขวา -> คลิกตัวเลือกที่กำหนด
-  for (const auto& name : DIALOGUE_CHOICE_TEMPLATES) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (m) {
-      log_info(fmt("เลือกคำตอบบทสนทนา: '%s'", name.c_str()));
-      tap(*m);
-      sleep_human(0.8, 1.4);
-      if (name == CLASS2_FINAL_CONFIRM_TEMPLATE) {
-        // เพิ่งยืนยันเปลี่ยนเป็น Bard ขั้นสุดท้าย — รอเข้าหน้าเกมปกติแล้วค่อยถือว่า Class 2 เสร็จ
-        _class2_done_pending = true;
-        _save_state(Json::object({{"class2_pending", true}, {"last_screen", "class2_confirm"}}));
-        log_info("ยืนยันเปลี่ยนเป็น Bard แล้ว — รอเข้าหน้าเกมเพื่อสลับบัญชีถัดไป");
-      }
-      return true;
+  if (auto m = find_any(screen, DIALOGUE_CHOICE_TEMPLATES)) {
+    const std::string name = m->name;
+    log_info(fmt("เลือกคำตอบบทสนทนา: '%s'", name.c_str()));
+    tap(*m);
+    sleep_human(0.8, 1.4);
+    if (name == CLASS2_FINAL_CONFIRM_TEMPLATE) {
+      // เพิ่งยืนยันเปลี่ยนเป็น Bard ขั้นสุดท้าย — รอเข้าหน้าเกมปกติแล้วค่อยถือว่า Class 2 เสร็จ
+      _class2_done_pending = true;
+      _save_state(Json::object({{"class2_pending", true}, {"last_screen", "class2_confirm"}}));
+      log_info("ยืนยันเปลี่ยนเป็น Bard แล้ว — รอเข้าหน้าเกมเพื่อสลับบัญชีถัดไป");
     }
+    return true;
   }
   return false;
 }
 
 bool RagnarokBot::handle_interact(const cv::Mat& screen) {
   // เจอปุ่มโต้ตอบลอยข้างตัวละคร (เปิดหีบ/เก็บของ/พูดคุย/ปุ่มเควส) -> คลิก
-  for (const auto& name : INTERACT_TEMPLATES) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (!m) continue;
+  if (auto m = find_any(screen, INTERACT_TEMPLATES)) {
     tap(*m);
     sleep_human(0.6, 1.2);
     return true;

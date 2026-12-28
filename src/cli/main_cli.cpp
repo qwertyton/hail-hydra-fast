@@ -1,5 +1,6 @@
 // hail-hydra.exe — CLI entry point (port of bot.py).
 #include "bot/engine.h"
+#include "cli/bench.h"
 #include "cli/roi_picker.h"
 #include "core/accounts.h"
 #include "core/config.h"
@@ -364,6 +365,7 @@ void print_top_help() {
       "    run                เริ่มบอท (Ctrl+C เพื่อหยุด)\n"
       "    harvest-worker     รัน harvest worker (โหมดเก็บเกี่ยว)\n"
       "    harvest-pick       แคป/ครอป template ของโหมด Harvest\n"
+      "    bench              วัดประสิทธิภาพ (dev-only: ADB, vision, OCR)\n"
       "\n"
       "options:\n"
       "  -h, --help           show this help message and exit\n"
@@ -391,6 +393,7 @@ void print_command_help(const std::string& cmd) {
   else if (cmd == "run") std::printf("usage: hail-hydra run [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                             [--task TASK] [--cycles CYCLES]\n\nเริ่มบอท (Ctrl+C เพื่อหยุด)\n\noptions:\n  --task TASK        ชื่องาน: quest = เดินเควสออโต้ (ค่าเริ่มต้น), farm = ตัวอย่างฟาร์ม\n  --cycles CYCLES    วนกี่รอบ (0 = ไม่จำกัด)\n");
   else if (cmd == "harvest-worker") std::printf("usage: hail-hydra harvest-worker [-h] [--instance INSTANCE] [--adb-port ADB_PORT]\n                                 [--item ITEM] [--max-cycles MAX_CYCLES]\n                                 [--continuous] [--config CONFIG] [--dry-run]\n\nHail Hydra — Harvest worker (separate process)\n");
   else if (cmd == "harvest-pick") std::printf("usage: hail-hydra harvest-pick [-h] [--instance INSTANCE] [--source SOURCE]\n                               [--roi ROI] name\n\nแคป/ครอป template ของโหมด Harvest\n");
+  else if (cmd == "bench") std::printf("usage: hail-hydra bench [-h] [--runs N] [--json] [--source PATH]\n                            [--serial SERIAL]\n\nPhase 6 microbenchmarks (dev-only): ADB transport, vision, OCR\n\noptions:\n  --runs N        จำนวนรอบ (ค่าเริ่มต้น 30)\n  --json          พิมพ์ผลเป็น JSON\n  --source PATH   ภาพหน้าจอสำหรับ benchmark vision\n  --serial SERIAL ADB serial ของอุปกรณ์\n");
 }
 
 ParsedArgs parse_command(const CommandContext& ctx, const std::set<std::string>& value_opts,
@@ -479,7 +482,7 @@ int cmd_info(const CommandContext& ctx) {
   if (devices_text.empty()) devices_text = "(ไม่มี)";
   std::printf("\nADB devices ที่เชื่อมอยู่: %s\n", devices_text.c_str());
 
-  Vision vision(cfg.templates_path(), cfg.match_threshold);
+  Vision vision(cfg.templates_path(), cfg.match_threshold, cfg.match_threads);
   const auto names = vision.template_names();
   std::string names_text;
   for (const auto& n : names) {
@@ -685,7 +688,7 @@ int cmd_find(const CommandContext& ctx) {
   ensure_positional_count(parsed, 1, "template");
   const std::string tpl_name = parsed.positionals[0];
   Config cfg = make_cfg(common);
-  Vision vision(cfg.templates_path(), cfg.match_threshold);
+  Vision vision(cfg.templates_path(), cfg.match_threshold, cfg.match_threads);
   std::optional<std::string> region_text;
   if (auto it = parsed.values.find("--region"); it != parsed.values.end()) region_text = it->second;
   const auto region = parse_region(region_text);
@@ -902,7 +905,7 @@ int cmd_switch(const CommandContext& ctx) {
   setup_bot_logging(cfg, logger);
   MumuDevice dev(cfg);
   dev.connect(common.wait);
-  Vision vision(cfg.templates_path(), cfg.match_threshold);
+  Vision vision(cfg.templates_path(), cfg.match_threshold, cfg.match_threads);
   RagnarokBot bot(dev, vision, cfg, logger);
   const std::string index_text = index ? std::to_string(*index) : "None";
   logger.info("bot.automation",
@@ -931,7 +934,7 @@ int cmd_run(const CommandContext& ctx) {
   prune_screenshots(cfg, &logger);
   MumuDevice dev(cfg);
   dev.connect(common.wait);
-  Vision vision(cfg.templates_path(), cfg.match_threshold);
+  Vision vision(cfg.templates_path(), cfg.match_threshold, cfg.match_threads);
   const auto names = vision.template_names();
   std::string size = "?";
   try {
@@ -1033,7 +1036,7 @@ int run_cli(int argc, char** argv) {
   const std::set<std::string> commands = {
       "info", "launch", "shot", "tap", "swipe", "key", "apps", "start", "pick",
       "find", "accounts", "state", "reset-state", "clean", "switch", "run", "harvest-worker",
-      "harvest-pick"};
+      "harvest-pick", "bench"};
   if (commands.count(ctx.command) == 0) {
     throw UsageError("argument คำสั่ง: invalid choice: '" + ctx.command + "'");
   }
@@ -1057,6 +1060,7 @@ int run_cli(int argc, char** argv) {
   if (cmd == "run") return cmd_run(ctx);
   if (cmd == "harvest-worker") return cmd_harvest_worker(ctx);
   if (cmd == "harvest-pick") return cmd_harvest_pick(ctx);
+  if (cmd == "bench") return bench_main(ctx.tokens);
   return 2;
 }
 

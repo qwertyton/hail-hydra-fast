@@ -1,8 +1,12 @@
 #include <doctest/doctest.h>
 
+#include "core/config.h"
+#include "core/utf8.h"
 #include "device/adb_client.h"
 #include "device/device_error.h"
+#include "device/mumu_device.h"
 #include "device/win_process.h"
+#include "test_utils.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -375,4 +379,148 @@ TEST_CASE("run_process captures stdout/stderr, exit code, timeout and quoting") 
   const std::wstring quoted_trailing =
       build_command_line(L"prog.exe", {L"dir with space\\"});
   CHECK(quoted_trailing == L"prog.exe \"dir with space\\\\\"");
+}
+
+namespace {
+
+std::string fake_raw_screencap() {
+  auto append_u32 = [](std::string& out, uint32_t v) {
+    char buf[4];
+    std::memcpy(buf, &v, 4);
+    out.append(buf, 4);
+  };
+  std::string raw;
+  append_u32(raw, 2);
+  append_u32(raw, 2);
+  append_u32(raw, 5);  // BGRA_8888
+  append_u32(raw, 0);
+  const unsigned char pixels[16] = {
+      10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255};
+  raw.append(reinterpret_cast<const char*>(pixels), sizeof(pixels));
+  return raw;
+}
+
+int dead_local_port() {
+  ensure_wsa();
+  SOCKET tmp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = 0;
+  bind(tmp, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+  int len = sizeof(addr);
+  getsockname(tmp, reinterpret_cast<sockaddr*>(&addr), &len);
+  const int port = ntohs(addr.sin_port);
+  closesocket(tmp);
+  return port;
+}
+
+}  // namespace
+
+TEST_CASE("MumuDevice socket/auto transport: shell, foreground_package, raw screenshot") {
+  const std::string raw = fake_raw_screencap();
+  FakeAdbServer server([&raw](SOCKET s, int) {
+    std::string req;
+    if (!read_request(s, &req)) return;
+    send_all_sock(s, "OKAY");
+    if (!read_request(s, &req)) return;
+    if (req.rfind("shell:", 0) == 0) {
+      send_all_sock(s, "OKAY");
+      if (req.find("dumpsys window") != std::string::npos) {
+        send_all_sock(s, "  mCurrentFocus=Window{abc u0 com.game.pkg/com.game.Main}\r\n");
+      } else {
+        send_all_sock(s, "hi\r\n");
+      }
+    } else if (req == "exec:screencap") {
+      send_all_sock(s, "OKAY");
+      send_all_sock(s, raw);
+    } else {
+      send_all_sock(s, fail_reply("unknown service"));
+    }
+  });
+
+  for (const char* mode : {"socket", "auto"}) {
+    CAPTURE(mode);
+    Config cfg;
+    cfg.adb_transport = mode;
+    cfg.mumu_dir = R"(C:\nonexistent_mumu_for_socket_test)";
+    MumuDevice dev(cfg, "serial1", "127.0.0.1", server.port());
+    CHECK(dev.shell("echo hi") == "hi");
+    CHECK(dev.foreground_package() == "com.game.pkg");
+    const cv::Mat img = dev.screenshot();
+    REQUIRE(img.rows == 2);
+    REQUIRE(img.cols == 2);
+    CHECK(img.at<cv::Vec3b>(0, 0) == cv::Vec3b(10, 20, 30));
+    CHECK(img.at<cv::Vec3b>(1, 1) == cv::Vec3b(100, 110, 120));
+  }
+}
+
+TEST_CASE("MumuDevice socket connect/reconnect and adb_devices via host protocol") {
+  FakeAdbServer server([](SOCKET s, int) {
+    std::string req;
+    if (!read_request(s, &req)) return;
+    if (req.rfind("host:connect:", 0) == 0) {
+      send_all_sock(s, ok_reply("connected to 127.0.0.1:12345"));
+    } else if (req.rfind("host:disconnect:", 0) == 0) {
+      send_all_sock(s, ok_reply("disconnected 127.0.0.1:12345"));
+    } else if (req == "host:devices") {
+      send_all_sock(s, ok_reply("127.0.0.1:12345\tdevice\n"));
+    } else {
+      send_all_sock(s, fail_reply("unexpected host request"));
+    }
+  });
+  Config cfg;
+  cfg.adb_transport = "socket";
+  cfg.adb_port = 12345;
+  MumuDevice dev(cfg, std::nullopt, "127.0.0.1", server.port());
+  CHECK(dev.connect(1.0) == "127.0.0.1:12345");
+  REQUIRE(dev.serial().has_value());
+  CHECK(*dev.serial() == "127.0.0.1:12345");
+  CHECK(dev.reconnect(1.0));
+  const auto devices = dev.adb_devices();
+  REQUIRE(devices.size() == 1);
+  CHECK(devices[0].first == "127.0.0.1:12345");
+  CHECK(devices[0].second == "device");
+}
+
+TEST_CASE("MumuDevice auto transport falls back to adb.exe when socket unavailable") {
+#ifdef HAIL_HYDRA_FAKE_ADB_PATH
+  testutil::TempDir tmp;
+  const std::filesystem::path exe_dir = tmp.path / "nx_main";
+  std::filesystem::create_directories(exe_dir);
+  std::filesystem::copy_file(std::filesystem::path(HAIL_HYDRA_FAKE_ADB_PATH),
+                             exe_dir / "adb.exe");
+  Config cfg;
+  cfg.mumu_dir = path_to_utf8(tmp.path);
+  cfg.adb_transport = "auto";
+  const int dead_port = dead_local_port();
+  MumuDevice dev(cfg, "serial1", "127.0.0.1", dead_port);
+  CHECK(dev.shell("echo hi") == "hi");
+  CHECK(dev.foreground_package() == "fake.game");
+  const cv::Mat img = dev.screenshot();
+  REQUIRE(img.rows == 2);
+  REQUIRE(img.cols == 2);
+  CHECK(img.at<cv::Vec3b>(0, 0) == cv::Vec3b(10, 20, 30));
+
+  // Explicit legacy process mode still works.
+  cfg.adb_transport = "process";
+  MumuDevice legacy(cfg, "serial1", "127.0.0.1", dead_port);
+  CHECK(legacy.shell("echo hi") == "hi");
+  CHECK(legacy.foreground_package() == "fake.game");
+
+  // Explicit socket mode does not silently fall back (non-transient FAIL).
+  FakeAdbServer fail_server([](SOCKET s, int) {
+    std::string req;
+    if (!read_request(s, &req)) return;
+    send_all_sock(s, "OKAY");
+    if (!read_request(s, &req)) return;
+    send_all_sock(s, fail_reply("unauthorized"));
+  });
+  Config sock_cfg = cfg;
+  sock_cfg.adb_transport = "socket";
+  MumuDevice sock(sock_cfg, "serial1", "127.0.0.1", fail_server.port());
+  CHECK_THROWS_WITH_AS(sock.shell("echo hi"), doctest::Contains("unauthorized"), DeviceError);
+#else
+  MESSAGE("fake_adb path not defined; skipping");
+#endif
 }

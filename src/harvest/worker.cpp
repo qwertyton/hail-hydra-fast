@@ -426,8 +426,8 @@ int worker_main(const std::vector<std::string>& argv) {
     }
     dev = std::make_unique<MumuDevice>(*base_cfg);
     dev->connect(15.0);
-    base_vision = std::make_unique<Vision>(base_cfg->templates_path(), base_cfg->match_threshold);
-    harvest_vision = std::make_unique<Vision>(paths.templates(), base_cfg->match_threshold);
+    base_vision = std::make_unique<Vision>(base_cfg->templates_path(), base_cfg->match_threshold, base_cfg->match_threads);
+    harvest_vision = std::make_unique<Vision>(paths.templates(), base_cfg->match_threshold, base_cfg->match_threads);
     device_adapter = std::make_unique<MumuHarvestDevice>(*dev);
     base_adapter = std::make_unique<VisionHarvestAdapter>(*base_vision);
     harvest_adapter = std::make_unique<VisionHarvestAdapter>(*harvest_vision);

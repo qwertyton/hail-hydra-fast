@@ -123,15 +123,24 @@ bool RagnarokBot::handle_inventory_close(const cv::Mat& screen) {
       {"shop_title", "ร้านค้า"},
       {"growth_title", "หัวข้อ/ของรางวัลการฝึกฝน"},
   };
+  std::vector<std::string> names;
+  names.reserve(entries.size());
   for (const auto& [name, label] : entries) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (m) {
-      log_info(fmt("หน้า%s -> กดย้อนกลับออกจากหน้า", label.c_str()));
-      tap_at(BACK_ARROW_POINT[0], BACK_ARROW_POINT[1], "ปิดหน้า" + label);
-      sleep_human(0.8, 1.4);
-      return true;
+    (void)label;
+    names.push_back(name);
+  }
+  if (auto m = find_any(screen, names)) {
+    std::string label;
+    for (const auto& [name, text] : entries) {
+      if (name == m->name) {
+        label = text;
+        break;
+      }
     }
+    log_info(fmt("หน้า%s -> กดย้อนกลับออกจากหน้า", label.c_str()));
+    tap_at(BACK_ARROW_POINT[0], BACK_ARROW_POINT[1], "ปิดหน้า" + label);
+    sleep_human(0.8, 1.4);
+    return true;
   }
   return false;
 }

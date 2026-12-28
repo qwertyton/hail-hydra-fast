@@ -299,10 +299,10 @@ TEST_CASE("GUI settings: values_from_config formats every field like Python str"
   CHECK(values.at("dialogue_skip_point") == "1495, 40");
   CHECK(values.at("screenshots_max_files") == "200");
   CHECK(values.at("screenshots_max_age_days") == "7");
-  CHECK(values.at("adb_transport") == "process");
+  CHECK(values.at("adb_transport") == "auto");
   CHECK(values.at("foreground_cache_ms") == "0");
-  CHECK(values.at("match_threads") == "1");
-  CHECK(values.at("ocr_backend") == "powershell");
+  CHECK(values.at("match_threads") == "0");
+  CHECK(values.at("ocr_backend") == "auto");
 
   Config custom;
   custom.adb_port = 7555;
@@ -336,10 +336,10 @@ TEST_CASE("GUI settings: settings_from_values round-trips and parses inputs") {
   CHECK(round.dialogue_skip_point == std::array<int, 2>{1495, 40});
   CHECK(round.screenshots_max_files == 200);
   CHECK(round.screenshots_max_age_days == 7);
-  CHECK(round.adb_transport == "process");
+  CHECK(round.adb_transport == "auto");
   CHECK(round.foreground_cache_ms == 0);
-  CHECK(round.match_threads == 1);
-  CHECK(round.ocr_backend == "powershell");
+  CHECK(round.match_threads == 0);
+  CHECK(round.ocr_backend == "auto");
 
   auto values = defaults;
   values["mumu_dir"] = "  D:/MuMu 10  ";
@@ -1183,7 +1183,7 @@ TEST_CASE("GUI flow: settings save/reset and status text") {
   REQUIRE_FALSE(f.dialogs.yes_no_calls.empty());
   CHECK(f.dialogs.yes_no_calls.back().title == "ยืนยัน");
   CHECK(f.core->setting_values().at("instance") == "0");
-  CHECK(f.core->setting_values().at("adb_transport") == "process");
+  CHECK(f.core->setting_values().at("adb_transport") == "auto");
   CHECK(f.core->settings_status() == "ตั้งเป็นค่าเริ่มต้นในหน้าจอแล้ว — ยังไม่บันทึก");
   CHECK(Config::load().instance == 3);
 }

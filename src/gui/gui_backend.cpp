@@ -52,7 +52,7 @@ class RealBotBackend final : public BotRunBackend {
       logger.info("bot.gui", "ยกเลิกก่อนเริ่มบอท");
       return;
     }
-    Vision vision(cfg.templates_path(), cfg.match_threshold);
+    Vision vision(cfg.templates_path(), cfg.match_threshold, cfg.match_threads);
     RagnarokBot bot(dev, vision, cfg, logger);
     bot.preview_callback = callbacks.set_preview;
     auto control = std::make_shared<RealBotControl>(bot);
@@ -190,7 +190,7 @@ class RealToolBackend final : public ToolBackend {
 
     std::vector<std::string> names;
     try {
-      Vision vision(cfg.templates_path(), cfg.match_threshold);
+      Vision vision(cfg.templates_path(), cfg.match_threshold, cfg.match_threads);
       names = vision.template_names();
     } catch (const std::exception& e) {
       names.clear();

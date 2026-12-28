@@ -53,10 +53,7 @@ bool RagnarokBot::has_quest_tracker(const cv::Mat& screen) {
 
 bool RagnarokBot::in_trial_dungeon(const cv::Mat& screen) {
   // อยู่ใน Trial Dungeon (Dungeon บททดสอบสาย — มีแถบเวฟ/หัวข้อ Dungeon) หรือไม่
-  for (const auto& name : TRIAL_DUNGEON_TEMPLATES) {
-    if (vision->exists(name) && vision->find(screen, name).has_value()) return true;
-  }
-  return false;
+  return find_any(screen, TRIAL_DUNGEON_TEMPLATES).has_value();
 }
 
 bool RagnarokBot::_find_purple_hud_label(const cv::Mat& screen, const std::string& name,

@@ -121,7 +121,11 @@ if ($ForceConfig -or -not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
   "quest_click_interval": 2.5,
   "dialogue_skip_point": [1495, 40],
   "screenshots_max_files": 200,
-  "screenshots_max_age_days": 7
+  "screenshots_max_age_days": 7,
+  "adb_transport": "auto",
+  "foreground_cache_ms": 0,
+  "match_threads": 0,
+  "ocr_backend": "auto"
 }
 '@
     [System.IO.File]::WriteAllText($configPath, $configJson, (New-Object System.Text.UTF8Encoding($false)))

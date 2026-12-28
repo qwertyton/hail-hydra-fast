@@ -161,39 +161,43 @@ bool MumuDevice::try_socket_command(const std::vector<std::string>& args, double
 std::string MumuDevice::adb_once(const std::vector<std::string>& args, double timeout_sec,
                                  bool binary) {
   const std::string mode = lower_ascii(cfg_.adb_transport);
-  const bool wants_socket = (mode == "socket" || mode == "auto") && !socket_unavailable_;
-  if (wants_socket) {
-    // Probe support without connecting for commands that are process-only.
-    const bool supported = (!args.empty() && args[0] == "shell") ||
-                           (args.size() == 2 && args[0] == "exec-out" && args[1] == "screencap");
-    if (supported) {
+  const bool auto_mode = mode == "auto";
+  const bool wants_socket = (mode == "socket" || auto_mode) && !socket_unavailable_;
+  // Probe support without connecting for commands that are process-only
+  // (e.g. pull, exec-out screencap -p).
+  const bool supported = (!args.empty() && args[0] == "shell" && args.size() >= 2) ||
+                         (args.size() == 2 && args[0] == "exec-out" && args[1] == "screencap");
+  if (wants_socket && supported) {
+    std::string error_text;
+    for (int socket_try = 0; socket_try < 2; ++socket_try) {
       try {
         std::string out;
         if (try_socket_command(args, timeout_sec, &out)) return out;
+        break;  // command not supported by socket path -> process fallback
       } catch (const DeviceError& e) {
-        const std::string what = e.what();
-        if (!tried_start_server_ && what.find("cannot connect") != std::string::npos) {
+        error_text = e.what();
+        const bool server_down = error_text.find("cannot connect to adb server") != std::string::npos;
+        if (server_down && !tried_start_server_) {
+          // Try to start the ADB server once through adb.exe, then retry socket.
           tried_start_server_ = true;
           try {
             run_process(cfg_.adb_path(), {"start-server"}, 30.0);
           } catch (...) {
           }
-          try {
-            std::string out;
-            if (try_socket_command(args, timeout_sec, &out)) return out;
-          } catch (const DeviceError&) {
-            if (mode == "auto") {
-              socket_unavailable_ = true;
-            } else {
-              throw;
-            }
-          }
-        } else if (mode == "auto") {
-          socket_unavailable_ = true;
-        } else {
-          throw;
+          continue;
         }
+        break;
       }
+    }
+    if (error_text.empty()) {
+      // Socket path returned without data/error (should not happen) -> process.
+    } else if (auto_mode) {
+      if (error_text.find("cannot connect to adb server") != std::string::npos) {
+        socket_unavailable_ = true;
+      }
+      // Per-command fallback to adb.exe for device/protocol errors.
+    } else {
+      throw DeviceError(error_text);
     }
   }
   std::vector<std::string> full = {"-s", *serial_};
@@ -311,6 +315,18 @@ int MumuDevice::port() {
 }
 
 std::vector<std::pair<std::string, std::string>> MumuDevice::adb_devices() {
+  const std::string mode = lower_ascii(cfg_.adb_transport);
+  if ((mode == "socket" || mode == "auto") && !socket_unavailable_) {
+    try {
+      return socket_client_.devices(30.0);
+    } catch (const DeviceError& e) {
+      if (mode == "socket") throw;
+      if (std::string(e.what()).find("cannot connect to adb server") != std::string::npos) {
+        socket_unavailable_ = true;
+      }
+      // "auto": fall back to adb.exe below.
+    }
+  }
   const std::string out = run_text(cfg_.adb_path(), {"devices"}, 30.0);
   std::vector<std::pair<std::string, std::string>> result;
   const auto lines = split_lines(out);
@@ -327,11 +343,26 @@ std::string MumuDevice::connect(double wait_sec) {
   const double deadline = now_sec() + std::max(0.0, wait_sec);
   std::string addr;
   std::string last_err;
+  const std::string mode = lower_ascii(cfg_.adb_transport);
+  const bool use_socket = (mode == "socket" || mode == "auto") && !socket_unavailable_;
   for (;;) {
     try {
       const int p = port();
       addr = "127.0.0.1:" + std::to_string(p);
-      const std::string out = run_text(cfg_.adb_path(), {"connect", addr}, 15.0);
+      std::string out;
+      if (use_socket) {
+        try {
+          out = socket_client_.connect_device("127.0.0.1", p, 15.0);
+        } catch (const DeviceError& e) {
+          if (mode == "socket") throw;
+          if (std::string(e.what()).find("cannot connect to adb server") != std::string::npos) {
+            socket_unavailable_ = true;
+          }
+          out = run_text(cfg_.adb_path(), {"connect", addr}, 15.0);
+        }
+      } else {
+        out = run_text(cfg_.adb_path(), {"connect", addr}, 15.0);
+      }
       if (lower_ascii(out).find("connected") != std::string::npos) serial_ = addr;
       const auto devices = adb_devices();
       std::string state;
@@ -347,7 +378,16 @@ std::string MumuDevice::connect(double wait_sec) {
       }
       if (state == "offline") {
         try {
-          run_text(cfg_.adb_path(), {"disconnect", addr}, 10.0);
+          if ((mode == "socket" || mode == "auto") && !socket_unavailable_) {
+            try {
+              socket_client_.disconnect_device("127.0.0.1", p, 10.0);
+            } catch (const DeviceError&) {
+              if (mode == "socket") throw;
+              run_text(cfg_.adb_path(), {"disconnect", addr}, 10.0);
+            }
+          } else {
+            run_text(cfg_.adb_path(), {"disconnect", addr}, 10.0);
+          }
         } catch (const DeviceError&) {
         }
         serial_.reset();
@@ -375,6 +415,9 @@ std::string MumuDevice::connect(double wait_sec) {
 
 bool MumuDevice::reconnect(double wait_sec) {
   serial_.reset();
+  // Allow the socket path to be retried after a reconnect (server may be back).
+  socket_unavailable_ = false;
+  tried_start_server_ = false;
   try {
     connect(wait_sec);
     return true;

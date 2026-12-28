@@ -45,6 +45,20 @@ class IBotVision {
   virtual std::optional<Match> find(const cv::Mat& screen, const std::string& name,
                                     std::optional<double> threshold = std::nullopt,
                                     std::optional<BotRegion> region = std::nullopt) = 0;
+  // Default keeps the Python loop (exists then find in name order); real Vision
+  // overrides this with the Phase 6 batch priority search.
+  virtual std::optional<Match> find_any(const cv::Mat& screen,
+                                        const std::vector<std::string>& names,
+                                        std::optional<BotRegion> region = std::nullopt) {
+    for (const auto& name : names) {
+      if (!exists(name)) continue;
+      auto m = find(screen, name, std::nullopt, region);
+      if (m) return m;
+    }
+    return std::nullopt;
+  }
+  // Phase 6 frame boundary hook (no-op for fakes/legacy).
+  virtual void begin_frame(const cv::Mat&) {}
   virtual std::vector<Match> find_all(const cv::Mat& screen, const std::string& name,
                                       std::optional<double> threshold = std::nullopt,
                                       std::optional<BotRegion> region = std::nullopt,

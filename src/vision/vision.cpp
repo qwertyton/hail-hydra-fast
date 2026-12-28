@@ -8,8 +8,14 @@
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 
 namespace hail_hydra {
 
@@ -74,8 +80,264 @@ std::string py_str(const Json& v) {
 
 }  // namespace
 
-Vision::Vision(std::filesystem::path templates_dir, double threshold)
-    : templates_dir_(std::move(templates_dir)), threshold_(threshold) {}
+// ------------------------------------------------------------------ thread pool
+
+class Vision::BatchPool {
+ public:
+  explicit BatchPool(int workers) : worker_count_(std::max(1, workers)) {
+    for (int i = 0; i < worker_count_; ++i) {
+      threads_.emplace_back([this] { worker_loop(); });
+    }
+  }
+
+  ~BatchPool() {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stop_ = true;
+      ++generation_;
+    }
+    cv_.notify_all();
+    for (auto& t : threads_) {
+      if (t.joinable()) t.join();
+    }
+  }
+
+  BatchPool(const BatchPool&) = delete;
+  BatchPool& operator=(const BatchPool&) = delete;
+
+  void parallel_for(size_t count, const std::function<void(size_t)>& fn) {
+    if (count == 0) return;
+    // Calls are serialized (the engine issues one batch at a time).
+    std::lock_guard<std::mutex> job_lock(job_mutex_);
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      job_fn_ = &fn;
+      job_count_ = count;
+      job_next_ = 0;
+      job_remaining_ = count;
+      job_error_ = nullptr;
+      ++generation_;
+    }
+    cv_.notify_all();
+    run_tasks();
+    std::unique_lock<std::mutex> lock(mutex_);
+    done_cv_.wait(lock, [this] { return job_remaining_ == 0; });
+    job_fn_ = nullptr;
+    job_count_ = 0;
+    if (job_error_) std::rethrow_exception(job_error_);
+  }
+
+  int worker_count() const { return worker_count_; }
+
+ private:
+  void run_tasks() {
+    for (;;) {
+      const std::function<void(size_t)>* fn = nullptr;
+      size_t index = 0;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (job_remaining_ == 0 || job_next_ >= job_count_ || job_fn_ == nullptr) break;
+        index = job_next_++;
+        fn = job_fn_;
+      }
+      try {
+        (*fn)(index);
+      } catch (...) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!job_error_) job_error_ = std::current_exception();
+      }
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (job_remaining_ > 0 && --job_remaining_ == 0) done_cv_.notify_all();
+      }
+    }
+  }
+
+  void worker_loop() {
+    uint64_t seen_generation = 0;
+    for (;;) {
+      {
+        std::unique_lock<std::mutex> lock(mutex_);
+        cv_.wait(lock, [this, seen_generation] {
+          return stop_ || generation_ != seen_generation;
+        });
+        if (stop_) return;
+        seen_generation = generation_;
+      }
+      run_tasks();
+    }
+  }
+
+  int worker_count_ = 1;
+  std::vector<std::thread> threads_;
+  std::mutex job_mutex_;
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::condition_variable done_cv_;
+  bool stop_ = false;
+  uint64_t generation_ = 0;
+  const std::function<void(size_t)>* job_fn_ = nullptr;
+  size_t job_count_ = 0;
+  size_t job_next_ = 0;
+  size_t job_remaining_ = 0;
+  std::exception_ptr job_error_;
+};
+
+// ------------------------------------------------------------------ frame cache
+
+struct Vision::FrameCacheState {
+  cv::Mat frame_ref;  // keeps the current frame buffer alive (prevents address reuse)
+  const uchar* data = nullptr;
+  int rows = 0;
+  int cols = 0;
+  int type = 0;
+  size_t step = 0;
+  uint64_t gen = 0;
+  bool valid = false;
+  std::unordered_map<std::string, std::optional<Match>> find_cache;
+  std::unordered_map<std::string, bool> exists_cache;
+};
+
+Vision::Vision(std::filesystem::path templates_dir, double threshold, int match_threads)
+    : templates_dir_(std::move(templates_dir)),
+      threshold_(threshold),
+      frame_state_(std::make_unique<FrameCacheState>()) {
+  match_threads_.store(match_threads);
+}
+
+Vision::~Vision() {
+  preload_stop_.store(true);
+  wait_preload();
+  pool_.reset();
+}
+
+int Vision::effective_workers() const {
+  const int threads = match_threads_.load();
+  if (threads == 1) return 1;
+  if (threads <= 0) {
+    unsigned hw = std::thread::hardware_concurrency();
+    if (hw == 0) hw = 4;
+    return static_cast<int>(std::min<unsigned>(8u, hw));
+  }
+  return std::min(threads, 64);
+}
+
+void Vision::set_match_threads(int threads) {
+  match_threads_.store(threads);
+  clear_frame_cache();
+  std::lock_guard<std::mutex> lock(executor_mutex_);
+  pool_.reset();
+  pool_workers_ = 0;
+}
+
+std::string Vision::make_cache_key(const std::string& name, double thr,
+                                   const std::optional<Region>& region) {
+  std::string key;
+  key.reserve(name.size() + 48);
+  key += name;
+  key.push_back('\x1f');
+  uint64_t bits = 0;
+  static_assert(sizeof(bits) == sizeof(thr));
+  std::memcpy(&bits, &thr, sizeof(bits));
+  key.append(reinterpret_cast<const char*>(&bits), sizeof(bits));
+  key.push_back('\x1f');
+  if (region) {
+    for (int i = 0; i < 4; ++i) {
+      if (i) key.push_back(',');
+      key += std::to_string((*region)[i]);
+    }
+  } else {
+    key.push_back('n');
+  }
+  return key;
+}
+
+void Vision::touch_frame(const cv::Mat& screen) {
+  std::lock_guard<std::mutex> lock(frame_mutex_);
+  auto& st = *frame_state_;
+  const bool same = st.valid && !screen.empty() && st.data == screen.data &&
+                    st.rows == screen.rows && st.cols == screen.cols &&
+                    st.type == screen.type() && st.step == screen.step;
+  if (!same) {
+    ++st.gen;
+    st.frame_ref = screen;
+    st.data = screen.data;
+    st.rows = screen.rows;
+    st.cols = screen.cols;
+    st.type = screen.type();
+    st.step = screen.step;
+    st.valid = !screen.empty();
+    st.find_cache.clear();
+    st.exists_cache.clear();
+  }
+}
+
+void Vision::set_frame(const cv::Mat& screen) {
+  if (!optimization_enabled()) return;
+  std::lock_guard<std::mutex> lock(frame_mutex_);
+  auto& st = *frame_state_;
+  ++st.gen;
+  st.frame_ref = screen;
+  st.data = screen.data;
+  st.rows = screen.rows;
+  st.cols = screen.cols;
+  st.type = screen.type();
+  st.step = screen.step;
+  st.valid = !screen.empty();
+  st.find_cache.clear();
+  st.exists_cache.clear();
+}
+
+void Vision::clear_frame_cache() {
+  std::lock_guard<std::mutex> lock(frame_mutex_);
+  auto& st = *frame_state_;
+  ++st.gen;
+  st.frame_ref.release();
+  st.data = nullptr;
+  st.rows = 0;
+  st.cols = 0;
+  st.type = 0;
+  st.step = 0;
+  st.valid = false;
+  st.find_cache.clear();
+  st.exists_cache.clear();
+}
+
+std::size_t Vision::frame_generation() const {
+  std::lock_guard<std::mutex> lock(frame_mutex_);
+  return static_cast<std::size_t>(frame_state_->gen);
+}
+
+void Vision::preload(const std::vector<std::string>& names) {
+  for (const auto& name : names) {
+    try {
+      load(name);
+    } catch (...) {
+      // Missing/broken templates are ignored here; normal use reports the error.
+    }
+  }
+}
+
+void Vision::preload_async(const std::vector<std::string>& names) {
+  if (!optimization_enabled() || names.empty()) return;
+  std::lock_guard<std::mutex> lock(preload_mutex_);
+  if (preload_thread_.joinable()) preload_thread_.join();
+  preload_stop_.store(false);
+  preload_thread_ = std::thread([this, names] {
+    for (const auto& name : names) {
+      if (preload_stop_.load()) break;
+      try {
+        load(name);
+      } catch (...) {
+      }
+    }
+  });
+}
+
+void Vision::wait_preload() {
+  std::lock_guard<std::mutex> lock(preload_mutex_);
+  if (preload_thread_.joinable()) preload_thread_.join();
+}
 
 std::optional<std::filesystem::path> Vision::resolve(const std::string& name) const {
   std::error_code ec;
@@ -92,7 +354,23 @@ std::optional<std::filesystem::path> Vision::resolve(const std::string& name) co
   return std::nullopt;
 }
 
-bool Vision::exists(const std::string& name) const { return resolve(name).has_value(); }
+bool Vision::exists(const std::string& name) const {
+  if (optimization_enabled()) {
+    std::lock_guard<std::mutex> lock(frame_mutex_);
+    const auto& st = *frame_state_;
+    if (st.valid) {
+      auto it = st.exists_cache.find(name);
+      if (it != st.exists_cache.end()) return it->second;
+    }
+  }
+  const bool found = resolve(name).has_value();
+  if (optimization_enabled()) {
+    std::lock_guard<std::mutex> lock(frame_mutex_);
+    auto& st = *frame_state_;
+    if (st.valid) st.exists_cache.emplace(name, found);
+  }
+  return found;
+}
 
 std::vector<std::string> Vision::template_names() const {
   std::vector<std::string> names;
@@ -110,11 +388,20 @@ std::vector<std::string> Vision::template_names() const {
   return names;
 }
 
-void Vision::clear_cache() { cache_.clear(); }
+void Vision::clear_cache() {
+  {
+    std::lock_guard<std::mutex> lock(load_mutex_);
+    cache_.clear();
+  }
+  clear_frame_cache();
+}
 
 const TemplateInfo& Vision::load(const std::string& name) {
-  auto found = cache_.find(name);
-  if (found != cache_.end()) return found->second;
+  {
+    std::lock_guard<std::mutex> lock(load_mutex_);
+    auto found = cache_.find(name);
+    if (found != cache_.end()) return *found->second;
+  }
 
   const auto path_opt = resolve(name);
   if (!path_opt) {
@@ -123,7 +410,8 @@ const TemplateInfo& Vision::load(const std::string& name) {
   }
   const auto& path = *path_opt;
 
-  TemplateInfo info;
+  auto info_ptr = std::make_unique<TemplateInfo>();
+  TemplateInfo& info = *info_ptr;
   info.path = path;
 
   // ---- sidecar JSON (any error resets everything to defaults) ----
@@ -246,9 +534,10 @@ const TemplateInfo& Vision::load(const std::string& name) {
   info.w = raw.cols;
   info.h = raw.rows;
 
-  auto [it, inserted] = cache_.emplace(name, std::move(info));
+  std::lock_guard<std::mutex> lock(load_mutex_);
+  auto [it, inserted] = cache_.emplace(name, std::move(info_ptr));
   (void)inserted;
-  return it->second;
+  return *it->second;
 }
 
 double Vision::effective_threshold(const TemplateInfo& tpl,
@@ -355,18 +644,95 @@ Vision::MatchMap Vision::match_map(const cv::Mat& screen, const TemplateInfo& tp
 std::optional<Match> Vision::find(const cv::Mat& screen, const std::string& name,
                                   std::optional<double> threshold,
                                   std::optional<Region> region) {
+  return find_impl(screen, name, threshold, region, true);
+}
+
+std::optional<Match> Vision::find_impl(const cv::Mat& screen, const std::string& name,
+                                       std::optional<double> threshold,
+                                       std::optional<Region> region, bool use_cache) {
   const TemplateInfo& tpl = load(name);
   const double thr = effective_threshold(tpl, threshold);
   if (!region) region = tpl.region;
+
+  const bool cache_ok = use_cache && optimization_enabled() && !screen.empty();
+  std::string key;
+  uint64_t gen = 0;
+  if (cache_ok) {
+    key = make_cache_key(name, thr, region);
+    touch_frame(screen);
+    std::lock_guard<std::mutex> lock(frame_mutex_);
+    const auto& st = *frame_state_;
+    auto it = st.find_cache.find(key);
+    if (it != st.find_cache.end()) return it->second;
+    gen = st.gen;
+  }
+
   const MatchMap mm = match_map(screen, tpl, region);
-  if (mm.res.empty()) return std::nullopt;
-  double min_val = 0.0;
-  double max_val = 0.0;
-  cv::Point min_loc;
-  cv::Point max_loc;
-  cv::minMaxLoc(mm.res, &min_val, &max_val, &min_loc, &max_loc);
-  if (max_val < thr) return std::nullopt;
-  return Match{name, max_val, mm.ox + max_loc.x, mm.oy + max_loc.y, mm.tw, mm.th};
+  std::optional<Match> result;
+  if (!mm.res.empty()) {
+    double min_val = 0.0;
+    double max_val = 0.0;
+    cv::Point min_loc;
+    cv::Point max_loc;
+    cv::minMaxLoc(mm.res, &min_val, &max_val, &min_loc, &max_loc);
+    if (max_val >= thr) {
+      result = Match{name, max_val, mm.ox + max_loc.x, mm.oy + max_loc.y, mm.tw, mm.th};
+    }
+  }
+
+  if (cache_ok) {
+    std::lock_guard<std::mutex> lock(frame_mutex_);
+    auto& st = *frame_state_;
+    if (st.valid && st.gen == gen && st.data == screen.data) {
+      st.find_cache.emplace(key, result);
+    }
+  }
+  return result;
+}
+
+std::optional<Match> Vision::find_any(const cv::Mat& screen, const std::vector<std::string>& names,
+                                      std::optional<double> threshold,
+                                      std::optional<Region> region) {
+  if (names.empty()) return std::nullopt;
+  std::vector<std::string> active;
+  active.reserve(names.size());
+  for (const auto& name : names) {
+    if (!exists(name)) continue;
+    active.push_back(name);
+  }
+  if (active.empty()) return std::nullopt;
+
+  const int workers = effective_workers();
+  if (!optimization_enabled() || workers <= 1 || active.size() == 1) {
+    for (const auto& name : active) {
+      auto m = find(screen, name, threshold, region);
+      if (m) return m;
+    }
+    return std::nullopt;
+  }
+
+  // Establish the frame identity once before workers touch the cache.
+  if (!screen.empty()) touch_frame(screen);
+
+  BatchPool* pool = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(executor_mutex_);
+    if (!pool_ || pool_workers_ != workers) {
+      pool_ = std::make_unique<BatchPool>(workers);
+      pool_workers_ = workers;
+    }
+    pool = pool_.get();
+  }
+
+  std::vector<std::optional<Match>> results(active.size());
+  pool->parallel_for(active.size(), [&](size_t i) {
+    results[i] = find_impl(screen, active[i], threshold, region, true);
+  });
+  // Deterministic priority: first name in input order wins.
+  for (auto& r : results) {
+    if (r) return r;
+  }
+  return std::nullopt;
 }
 
 std::vector<Match> Vision::find_all(const cv::Mat& screen, const std::string& name,

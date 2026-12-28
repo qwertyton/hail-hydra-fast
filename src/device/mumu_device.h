@@ -14,9 +14,11 @@
 
 namespace hail_hydra {
 
-// Port of bot/device.py MumuDevice. Phase 1 default transport is process mode
-// (adb.exe) exactly like Python; socket transport (AdbClient) can be selected
-// with config.adb_transport = "socket"/"auto" and is tested independently.
+// Port of bot/device.py MumuDevice. Phase 6 default transport is "auto":
+// AdbClient (socket) for shell/exec:screencap/connect/host:devices, falling
+// back to adb.exe (process) when the socket path is unavailable/fails.
+// "process" keeps the legacy Python behaviour; "socket" never falls back for
+// supported commands.
 class MumuDevice {
  public:
   explicit MumuDevice(Config cfg, std::optional<std::string> serial = std::nullopt,

@@ -34,7 +34,7 @@ std::string read_raw(const fs::path& p) {
 
 }  // namespace
 
-TEST_CASE("Config defaults mirror Python") {
+TEST_CASE("Config defaults: Phase 6 target defaults (legacy still selectable)") {
   const Config c;
   CHECK(c.mumu_dir == R"(C:\Program Files\Netease\MuMuPlayer)");
   CHECK(c.instance == 0);
@@ -56,11 +56,17 @@ TEST_CASE("Config defaults mirror Python") {
   CHECK((c.dialogue_skip_point == std::array<int, 2>{1495, 40}));
   CHECK(c.screenshots_max_files == 200);
   CHECK(c.screenshots_max_age_days == 7);
-  // SPEC.md section 5 defaults (Phase 0-5: faithful Python behaviour)
-  CHECK(c.adb_transport == "process");
+  // SPEC.md section 5 target defaults after Phase 6
+  CHECK(c.adb_transport == "auto");
   CHECK(c.foreground_cache_ms == 0);
-  CHECK(c.match_threads == 1);
-  CHECK(c.ocr_backend == "powershell");
+  CHECK(c.match_threads == 0);
+  CHECK(c.ocr_backend == "auto");
+  // Legacy values remain valid config inputs.
+  const Config legacy = Config::from_json(Json::parse(
+      R"({"adb_transport":"process","foreground_cache_ms":0,"match_threads":1,"ocr_backend":"powershell"})"));
+  CHECK(legacy.adb_transport == "process");
+  CHECK(legacy.match_threads == 1);
+  CHECK(legacy.ocr_backend == "powershell");
 }
 
 TEST_CASE("Config load: missing file -> defaults, BOM and unknown keys") {
@@ -87,7 +93,7 @@ TEST_CASE("Config load: missing file -> defaults, BOM and unknown keys") {
   CHECK((c.server_tabs == std::vector<std::string>{"Prontera", "Morroc", "Geffen"}));
   CHECK(c.adb_transport == "socket");
   CHECK(c.match_threads == 4);
-  CHECK(c.ocr_backend == "powershell");
+  CHECK(c.ocr_backend == "auto");
 }
 
 TEST_CASE("Config load rejects invalid JSON") {
@@ -114,8 +120,8 @@ TEST_CASE("Config save preserves unknown keys and round-trips") {
   CHECK(data["custom_key"] == Json::parse(R"({"a": 1})"));
   CHECK(data["server_tabs"] == Json::parse(R"(["A", "B"])"));
   CHECK(data["package"] == c.package);
-  CHECK(data["adb_transport"] == "process");
-  CHECK(data["ocr_backend"] == "powershell");
+  CHECK(data["adb_transport"] == "auto");
+  CHECK(data["ocr_backend"] == "auto");
   CHECK(Config::load(p).instance == 5);
   // No temp files left behind
   int files = 0;

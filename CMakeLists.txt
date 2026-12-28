@@ -111,6 +111,7 @@ hail_hydra_set_target_flags(hail_hydra_core)
 # ---------------------------------------------------------------------------
 add_executable(hail-hydra
   src/cli/main_cli.cpp
+  src/cli/bench.cpp
 )
 target_link_libraries(hail-hydra PRIVATE
   hail_hydra_core

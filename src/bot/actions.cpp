@@ -26,19 +26,36 @@ cv::Mat RagnarokBot::grab() {
     } catch (...) {
     }
   }
+  if (vision) vision->begin_frame(screen);
   return screen;
 }
 
+void RagnarokBot::invalidate_foreground_cache() {
+  _fg_cache_value.reset();
+  _fg_cache_until = 0.0;
+}
+
 std::string RagnarokBot::foreground_package() {
+  // Phase 6 optional cache (TTL cfg.foreground_cache_ms; default 0 = off).
+  const double now = now_sec();
+  if (cfg.foreground_cache_ms > 0 && _fg_cache_value.has_value() && now < _fg_cache_until) {
+    return *_fg_cache_value;
+  }
   // Python: try device.foreground_package() except Exception -> debug log, "".
+  std::string result;
   try {
-    return device->foreground_package();
+    result = device->foreground_package();
   } catch (const std::exception& e) {
     log.debug(kLogName, fmt("อ่าน foreground package ไม่ได้: %s", e.what()));
-    return "";
+    result.clear();
   } catch (...) {
-    return "";
+    result.clear();
   }
+  if (cfg.foreground_cache_ms > 0) {
+    _fg_cache_value = result;
+    _fg_cache_until = now_sec() + static_cast<double>(cfg.foreground_cache_ms) / 1000.0;
+  }
+  return result;
 }
 
 bool RagnarokBot::game_in_foreground() { return foreground_package() == cfg.package; }
@@ -58,6 +75,7 @@ void RagnarokBot::_handle_not_game_foreground(const std::string& pkg) {
     _fg_launch_after = now + 3.0;
     try {
       device->start_app();
+      invalidate_foreground_cache();
       log_info(fmt("สั่งเปิดเกม %s แล้ว รอจนเกมขึ้นหน้าจอ ...", cfg.package.c_str()));
     } catch (const DeviceError& e) {
       log_warning(fmt("สั่งเปิดเกมไม่สำเร็จ: %s (จะลองใหม่)", e.what()));
@@ -186,12 +204,7 @@ std::optional<Match> RagnarokBot::click(const std::string& name, std::optional<c
 std::optional<Match> RagnarokBot::find_any(const cv::Mat& screen,
                                            const std::vector<std::string>& names,
                                            std::optional<BotRegion> region) {
-  for (const auto& name : names) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name, std::nullopt, region);
-    if (m) return m;
-  }
-  return std::nullopt;
+  return vision->find_any(screen, names, region);
 }
 
 std::optional<Match> RagnarokBot::_find(const cv::Mat& screen, const std::string& name) {

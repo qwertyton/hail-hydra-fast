@@ -35,11 +35,14 @@ struct Config {
   int screenshots_max_files = 200;
   int screenshots_max_age_days = 7;
 
-  // SPEC.md section 5 optional keys (Phase 0-5 defaults = Python behaviour).
-  std::string adb_transport = "process";  // "auto" | "socket" | "process"
+  // SPEC.md section 5 optional keys. Phase 6 target defaults: socket ADB with
+  // process fallback, automatic batch matching + frame cache/preload, WinRT OCR
+  // with PowerShell fallback, foreground cache still off. Legacy behaviour is
+  // selectable via "process" / match_threads=1 / "powershell".
+  std::string adb_transport = "auto";     // "auto" | "socket" | "process"
   int foreground_cache_ms = 0;
-  int match_threads = 1;
-  std::string ocr_backend = "powershell";  // "auto" | "winrt" | "powershell"
+  int match_threads = 0;                  // 0 = auto, 1 = serial/legacy, >1 = workers
+  std::string ocr_backend = "auto";       // "auto" | "winrt" | "powershell"
 
   // Missing file -> defaults. Unknown keys ignored; UTF-8 BOM supported.
   static Config load(const std::filesystem::path& path = {});

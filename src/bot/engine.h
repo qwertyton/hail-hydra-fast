@@ -141,6 +141,9 @@ class RagnarokBot {
   bool _pet_upgraded = false;
   std::optional<std::string> _fg_warn_key;
   double _fg_launch_after = 0.0;
+  // Phase 6 optional foreground cache (TTL cfg.foreground_cache_ms, 0 = off).
+  std::optional<std::string> _fg_cache_value;
+  double _fg_cache_until = 0.0;
 
   // Test hooks: replace sleeping without changing handler logic.
   std::function<void()> sleep_human_override;
@@ -156,6 +159,9 @@ class RagnarokBot {
   cv::Mat grab();
   std::string foreground_package();
   bool game_in_foreground();
+  // Clears the cached foreground package; called after start_app/reconnect/
+  // launch/state changes that can change the foreground app.
+  void invalidate_foreground_cache();
   void _handle_not_game_foreground(const std::string& pkg);
   bool ensure_game_foreground();
   bool _can_act_on_game();

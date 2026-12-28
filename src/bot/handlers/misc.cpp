@@ -134,14 +134,8 @@ bool RagnarokBot::handle_effect_select(const cv::Mat& screen) {
     if (m) center = m->center();
   }
   if (!center) {
-    for (const char* name : {EFFECT_CONFIRM_ENABLED_TEMPLATE, EFFECT_CONFIRM_DISABLED_TEMPLATE}) {
-      if (vision->exists(name)) {
-        auto m = vision->find(screen, name);
-        if (m) {
-          center = m->center();
-          break;
-        }
-      }
+    if (auto m = find_any(screen, {EFFECT_CONFIRM_ENABLED_TEMPLATE, EFFECT_CONFIRM_DISABLED_TEMPLATE})) {
+      center = m->center();
     }
   }
   if (!center) return false;

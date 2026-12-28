@@ -59,6 +59,11 @@ class VisionAdapter final : public IBotVision {
                             std::optional<BotRegion> region) override {
     return vision_.find(screen, name, threshold, region);
   }
+  std::optional<Match> find_any(const cv::Mat& screen, const std::vector<std::string>& names,
+                                std::optional<BotRegion> region) override {
+    return vision_.find_any(screen, names, std::nullopt, region);
+  }
+  void begin_frame(const cv::Mat& screen) override { vision_.set_frame(screen); }
   std::vector<Match> find_all(const cv::Mat& screen, const std::string& name,
                               std::optional<double> threshold, std::optional<BotRegion> region,
                               int limit, double overlap) override {
@@ -117,6 +122,12 @@ RagnarokBot::RagnarokBot(MumuDevice& device_ref, Vision& vision_ref, const Confi
   device = owned_device_.get();
   vision = owned_vision_.get();
   ocr = owned_ocr_adapter_.get();
+  // Phase 6: legacy match_threads=1 keeps the serial/no-cache path; otherwise
+  // start background template preload for the engine session.
+  vision_ref.set_match_threads(cfg_ref.match_threads);
+  if (cfg_ref.match_threads != 1) {
+    vision_ref.preload_async(vision_ref.template_names());
+  }
   init_after_deps(rng_seed);
 }
 
@@ -177,6 +188,7 @@ void RagnarokBot::_restart_game() {
   sleep_plain(1.5);
   try {
     device->start_app();
+    invalidate_foreground_cache();
   } catch (const std::exception& e) {
     log_warning(fmt("เปิดเกมใหม่ไม่สำเร็จ: %s", e.what()));
   }
@@ -484,12 +496,14 @@ void RagnarokBot::run_loop(const std::string& task, std::optional<int> max_cycle
             throw DeviceError(fmt("ADB/MuMu ยังใช้ไม่ได้หลังลองซ้ำ %d ครั้ง: %s",
                                   consecutive_failures, e.what()));
           }
+          invalidate_foreground_cache();
           log_info("เชื่อมต่อ ADB กลับมาแล้ว -> เล่นต่อ");
           continue;
         }
         log_warning(fmt("เชื่อมต่อ ADB ไม่ได้ -> ลองเปิด/รอ MuMu instance %d", cfg.instance));
         try {
           device->launch(true, 120.0);
+          invalidate_foreground_cache();
           const auto serial = device->serial();
           log_info(fmt("MuMu พร้อมแล้ว (ADB %s) -> เล่นต่อ",
                        serial ? serial->c_str() : "None"));

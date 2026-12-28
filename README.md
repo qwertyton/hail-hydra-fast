@@ -13,12 +13,32 @@ GUI (Dear ImGui + Win32 + D3D11), OCR และ Harvest mode
 |---|---|
 | Phase 0 — โครง repo, toolchain, build เปล่า, tests, assets, baseline | เสร็จ |
 | Phase 1 — core + device + vision | เสร็จ (unit + golden + fake ADB server ผ่าน) |
-| Phase 2 — CLI (`info/launch/shot/tap/swipe/key/apps/start/pick/find/accounts/state/reset-state/clean`) + prune + ROI picker | เสร็จ (`run`/`switch`/`harvest-worker` รอ Phase 3/4) |
-| Phase 3 — automation engine | กำลังดำเนินการ: OCR (PowerShell default + WinRT tested) เสร็จแล้ว; engine/handlers ต่อไป |
-| Phase 4 — harvest | ยังไม่เริ่ม |
-| Phase 5 — GUI | ยังไม่เริ่ม |
-| Phase 6 — จูนความเร็ว | ยังไม่เริ่ม |
-| Phase 7 — packaging | ยังไม่เริ่ม |
+| Phase 2 — CLI (`info/launch/shot/tap/swipe/key/apps/start/pick/find/accounts/state/reset-state/clean`) + prune + ROI picker | เสร็จ |
+| Phase 3 — automation engine | เสร็จ (engine/handlers ครบ + OCR WinRT/PowerShell + replay/order tests) |
+| Phase 4 — harvest | เสร็จ (worker/IPC/logic/pick + tests) |
+| Phase 5 — GUI | เสร็จ (ImGui D3D11 5 แท็บ, preview, workers) |
+| Phase 6 — จูนความเร็ว | **เสร็จ** — auto socket ADB, batch matching + frame cache + preload, WinRT OCR default, foreground cache (พร้อมเปิด), `bench` + [`docs/phase6.md`](docs/phase6.md) |
+| Phase 7 — packaging | ยังไม่เริ่ม (มี `scripts\package.ps1` เตรียมไว้) |
+
+### Phase 6 defaults / ผลลัพธ์สรุป
+
+ค่าเริ่มต้นหลัง Phase 6 (SPEC §5): `adb_transport = "auto"` (socket → fallback `adb.exe`),
+`match_threads = 0` (auto = `min(8, hw_threads)` workers; `1` = legacy serial/no cache/no preload),
+`ocr_backend = "auto"` (WinRT → PowerShell fallback), `foreground_cache_ms = 0` (ปิด).
+ค่า legacy (`"process"`, `match_threads=1`, `"powershell"`) ยังใช้ได้ครบและให้พฤติกรรมเหมือน Python
+
+ผลวัดหลัก (รายละเอียด/ตารางเต็มใน [`docs/phase6.md`](docs/phase6.md),
+ข้อมูลดิบใน [`docs/phase6-bench.json`](docs/phase6-bench.json)):
+- OCR `login_state.png`: WinRT **25.4 ms** median (p95 29.3) vs PowerShell 1681 ms → ผ่านเป้า ≤ 300 ms
+  (legacy baseline 2.56 s; ผลตรงกันทุกบรรทัด)
+- Vision batch `find_any` (7 templates, ไม่มี match): **30.8 ms** vs serial 67.3 ms (**2.18×**);
+  frame cache repeat hit **0.017 ms**; single gray full-screen `popup_close` 62 ms
+- ADB transport: รอบวัด Phase 6 ไม่มี MuMu/อุปกรณ์ต่ออยู่จึงยืนยัน live ไม่ได้; proxy
+  `host:devices` socket median 0.35 ms vs spawn 33.6 ms และ baseline อุปกรณ์จริง
+  `shell echo hi` = 13.3 vs 67.4 ms (19.7%); `screencap` device-bound −11.5% (ยังไม่ถึงเป้า 30%)
+- CLI startup (C++ exe) ~12 ms vs legacy exe ~351 ms; `find --source` ~76 ms vs legacy ~349 ms
+- Tests: **131 test cases / 2558 assertions ผ่านทั้งหมด** รวม parity legacy vs optimized
+  บน golden fixtures และ ADB socket/auto/process tests
 
 ## Build (Windows 10/11 x64)
 
@@ -81,9 +101,12 @@ dist/                   (gitignored) ผล build + ข้อมูลรัน
 
 ## หลักการ
 
-- **Phase 0–5 = faithful port**: ค่าเริ่มต้นต้องเหมือน Python เป๊ะ (`adb_transport = "process"`,
+- **Phase 0–5 = faithful port**: ระหว่างพอร์ตใช้ค่า legacy (`adb_transport = "process"`,
   `ocr_backend = "powershell"`, `match_threads = 1`, `foreground_cache_ms = 0`) และห้าม
   optimize/แก้ logic ก่อน parity ผ่าน — รายละเอียดใน `SPEC.md` §1.4
+- **Phase 6 = performance tuning**: ค่าเริ่มต้นเปลี่ยนเป็น target defaults (`auto`/`auto`/`0`/`0`)
+  โดยทุกอย่างยังย้อนกลับได้ด้วยคีย์ config และผ่าน parity/replay tests;
+  CLI `hail-hydra.exe bench [--runs N] [--json]` สำหรับวัดผล (dev-only)
 - ไฟล์รันไทม์ (`config.json`, `accounts.*`, `state.json`, `templates\*`, `modes\harvest\*`)
   ใช้ร่วมกับเวอร์ชัน Python ได้ (ห้ามรันพร้อมกัน)
 - ทุกความต่างจาก Python ที่เลี่ยงไม่ได้บันทึกใน [`docs/parity-deviations.md`](docs/parity-deviations.md)

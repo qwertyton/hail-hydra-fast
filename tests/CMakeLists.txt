@@ -16,6 +16,7 @@ add_executable(hail_hydra_tests
   test_harvest_mode.cpp
   test_harvest_cli.cpp
   test_gui_flow.cpp
+  test_phase6.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE
@@ -39,3 +40,13 @@ set_target_properties(hail_hydra_tests PROPERTIES
 )
 
 add_test(NAME hail_hydra_tests COMMAND hail_hydra_tests)
+
+# Tiny fake adb.exe helper for process/auto transport tests.
+add_executable(fake_adb fake_adb.cpp)
+set_target_properties(fake_adb PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+add_dependencies(hail_hydra_tests fake_adb)
+target_compile_definitions(hail_hydra_tests PRIVATE
+  HAIL_HYDRA_FAKE_ADB_PATH="$<TARGET_FILE:fake_adb>"
+)

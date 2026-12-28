@@ -130,55 +130,33 @@ class SequenceMatcherRatio {
 bool RagnarokBot::handle_class_choice(const cv::Mat& screen) {
   // เจอหน้าจอเลือกอาชีพ -> เลือกอาชีพที่ตั้งไว้ (คลาส 1 = นักธนู, คลาส 2 = นักดนตรี)
   // 0) กล่อง "ยืนยันเปลี่ยนคลาส" -> กดปุ่มยืนยัน (ก่อนปุ่ม X จะถูกจัดการเป็น popup_close)
-  for (const auto& name : CLASS_CONFIRM_TEMPLATES) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (m) {
-      log_info(fmt("ยืนยันเปลี่ยนคลาส ('%s')", name.c_str()));
-      tap(*m);
-      sleep_human(1.2, 2.2);
-      return true;
-    }
+  if (auto m = find_any(screen, CLASS_CONFIRM_TEMPLATES)) {
+    log_info(fmt("ยืนยันเปลี่ยนคลาส ('%s')", m->name.c_str()));
+    tap(*m);
+    sleep_human(1.2, 2.2);
+    return true;
   }
-  for (const auto& name : CLASS_CHOICE_TEMPLATES) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (m) {
-      log_info(fmt("เจอตัวเลือกอาชีพ '%s' -> เลือก!", name.c_str()));
-      tap(*m);
-      sleep_human(1.0, 2.0);
-      return true;
-    }
+  if (auto m = find_any(screen, CLASS_CHOICE_TEMPLATES)) {
+    log_info(fmt("เจอตัวเลือกอาชีพ '%s' -> เลือก!", m->name.c_str()));
+    tap(*m);
+    sleep_human(1.0, 2.0);
+    return true;
   }
   // หน้าจอ "เปลี่ยน Class T1/T2": เลือกการ์ดอาชีพเป้าหมายก่อน แล้วค่อยกดยืนยัน
-  for (const auto& name : CLASS_PICK_TEMPLATES) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (m) {
-      log_info(fmt("เจอการ์ดอาชีพ '%s' (ยังไม่เลือก) -> คลิกเลือก", name.c_str()));
-      tap(*m);
-      sleep_human(0.8, 1.4);
-      return true;
-    }
+  if (auto m = find_any(screen, CLASS_PICK_TEMPLATES)) {
+    log_info(fmt("เจอการ์ดอาชีพ '%s' (ยังไม่เลือก) -> คลิกเลือก", m->name.c_str()));
+    tap(*m);
+    sleep_human(0.8, 1.4);
+    return true;
   }
   // จะกดยืนยันได้ต่อเมื่อการ์ดอาชีพเป้าหมายเปลี่ยนเป็นสถานะถูกเลือกแล้วเท่านั้น (กันเลือกอาชีพผิด)
-  bool target_selected = false;
-  for (const auto& name : CLASS_SELECTED_TEMPLATES) {
-    if (vision->exists(name) && vision->find(screen, name).has_value()) {
-      target_selected = true;
-      break;
-    }
-  }
+  const bool target_selected = find_any(screen, CLASS_SELECTED_TEMPLATES).has_value();
   if (!target_selected) return false;
-  for (const auto& name : CLASS_ACCEPT_TEMPLATES) {
-    if (!vision->exists(name)) continue;
-    auto m = vision->find(screen, name);
-    if (m) {
-      log_info(fmt("อาชีพเป้าหมายถูกเลือกแล้ว -> กดยืนยัน '%s'", name.c_str()));
-      tap(*m);
-      sleep_human(1.0, 2.0);
-      return true;
-    }
+  if (auto m = find_any(screen, CLASS_ACCEPT_TEMPLATES)) {
+    log_info(fmt("อาชีพเป้าหมายถูกเลือกแล้ว -> กดยืนยัน '%s'", m->name.c_str()));
+    tap(*m);
+    sleep_human(1.0, 2.0);
+    return true;
   }
   return false;
 }
@@ -285,10 +263,12 @@ bool RagnarokBot::start_account_switch(std::optional<int> target_index,
     running.store(false);
     _switch_phase.reset();
     _login_target.reset();
+    invalidate_foreground_cache();
     _save_state(Json::object(
         {{"switch_phase", nullptr}, {"class2_pending", false}, {"last_screen", "all_done"}}));
     try {
       device->shell("am force-stop " + cfg.package, 15.0);
+      invalidate_foreground_cache();
       log_info(fmt("ปิดเกม %s แล้ว", cfg.package.c_str()));
     } catch (const std::exception& e) {
       log_warning(fmt("สั่งปิดเกมไม่สำเร็จ: %s", e.what()));
@@ -308,6 +288,7 @@ bool RagnarokBot::start_account_switch(std::optional<int> target_index,
   _board_activity_ignore_until = 0.0;
   _board_assignment_search_until = 0.0;
   _board_assignment_scroll_step = 0;
+  invalidate_foreground_cache();
   _save_state(Json::object({{"current_index", *target},
                             {"current_id", acc.id},
                             {"target_index", *target},
@@ -361,6 +342,7 @@ void RagnarokBot::_do_login_inputs() {
   tap_at(LOGIN_SUBMIT_POINT[0], LOGIN_SUBMIT_POINT[1], "ปุ่มล็อกอิน");
   sleep_human(1.2, 2.0);
   _switch_phase = "after_login";
+  invalidate_foreground_cache();
   _save_state(Json::object({{"switch_phase", "after_login"}, {"last_screen", "login_submitted"}}));
   log_info(
       fmt("ส่งข้อมูลล็อกอินบัญชี '%s' แล้ว — รอหน้า title/เลือกตัวละคร", acc->id.c_str()));
@@ -389,6 +371,7 @@ void RagnarokBot::_finish_account_switch() {
   _board_activity_ignore_until = 0.0;
   _board_assignment_search_until = 0.0;
   _board_assignment_scroll_step = 0;
+  invalidate_foreground_cache();
   _save_state(Json::object({{"switch_phase", nullptr}, {"last_screen", "in_game"}}));
 }
 
@@ -764,6 +747,8 @@ bool RagnarokBot::handle_login_flow(const cv::Mat& screen) {
 
 bool RagnarokBot::handle_return_to_login(const cv::Mat& screen) {
   // กำลังจะสลับบัญชี (goto_login) แต่ยังอยู่ในเกม -> ออกจากเกมด้วยเมนูในเกมแทนการปิด/เปิดเกม
+  // State transition (logout flow): any cached foreground result is stale.
+  invalidate_foreground_cache();
   // 1) กล่องยืนยัน "ต้องการออกจากเกมและกลับไปยังหน้าล็อกอินหรือไม่?" -> กดยืนยัน
   auto m = _find(screen, LOGOUT_CONFIRM_BTN_TEMPLATE);
   if (m) {
@@ -793,9 +778,7 @@ bool RagnarokBot::handle_return_to_login(const cv::Mat& screen) {
       TITLE_TAP_TEMPLATE,        TITLE_ACCOUNT_TEMPLATE,  SERVER_SELECT_TITLE_TEMPLATE,
       ACCOUNT_SWITCH_TEMPLATE,   LOGIN_WINDOW_TEMPLATE,   CHAR_SELECT_TITLE_TEMPLATE,
       CHAR_CREATE_TITLE_TEMPLATE, CHAR_START_TEMPLATE};
-  for (const auto& name : login_screens) {
-    if (_find(screen, name)) return false;
-  }
+  if (find_any(screen, login_screens)) return false;
   // 5) ป็อปอัป/ข้อความข้ามตามปกติ (เช่น ป็อปอัปอีเวนต์หน้า title) -> ปล่อยให้ handle_popups จัดการ
   std::vector<std::string> popup_names = popup_templates;
   popup_names.push_back("tap_to_skip");
@@ -811,12 +794,7 @@ bool RagnarokBot::handle_return_to_login(const cv::Mat& screen) {
   }
   bool needs_menu = has_quest_tracker(screen);
   if (!needs_menu) {
-    for (const auto& name : INTERACT_TEMPLATES) {
-      if (_find(screen, name)) {
-        needs_menu = true;
-        break;
-      }
-    }
+    needs_menu = find_any(screen, INTERACT_TEMPLATES).has_value();
   }
   if (needs_menu) {
     log_info("กลับหน้าล็อกอิน: เปิดเมนู ≡ (จุดคงที่)");
