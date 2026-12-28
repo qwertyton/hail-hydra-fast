@@ -25,3 +25,5 @@
 - `Vision::load` ตรวจ template เป็นภาพ 1 ช่องสัญญาณด้วย `cv::Mat::channels() == 1` (ไม่ใช้ `dims == 2` เพราะ `cv::Mat` 2D ทุกภาพมี `dims == 2` แม้มี 4 channels)
 - `AdbClient` (socket) implement และเทสต์กับ fake TCP server แล้ว แต่ค่าเริ่มต้น `adb_transport` ยังเป็น `"process"` ตาม SPEC §1.4
 - `MumuDevice::connect/reconnect` ยังใช้ `adb.exe` (process) เหมือน Python ในทุก transport mode; socket mode ใช้กับ `shell`/`exec:screencap` เท่านั้น (คำสั่งอื่น fallback ไป `adb.exe`)
+- OCR (`src/ocr/ocr.cpp`): `ocr_backend = "powershell"` เป็นค่าเริ่มต้น (เหมือน Python: spawn `powershell.exe -File bot/ocr.ps1`); `winrt`/`auto` ใช้ Windows.Media.Ocr ในโปรเซสผ่าน C++/WinRT และ fallback ไป PowerShell เมื่อสร้าง engine ไม่ได้/error — เทสต์ `test_ocr.cpp` ยืนยันว่า WinRT ให้ผลตรงกับ PowerShell ทุกบรรทัด (ข้อความ + x/y/w/h) บน `tests/fixtures/screenshots/login_state.png` (ปัดเศษแบบ nearest-even เหมือน `[Math]::Round`)
+- `OcrEngine` ใช้ path ของ `ocr.ps1` เป็น `<exe dir>\bot\ocr.ps1` (ตรงกับ `dist\bot\ocr.ps1`) ไม่มี fallback ไป `_MEIPASS` แบบ PyInstaller

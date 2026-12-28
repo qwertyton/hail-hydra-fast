@@ -5,6 +5,7 @@ add_executable(hail_hydra_tests
   test_vision.cpp
   test_adb_client.cpp
   test_cli.cpp
+  test_ocr.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE

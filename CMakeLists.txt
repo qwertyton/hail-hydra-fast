@@ -29,6 +29,7 @@ configure_file(
 find_package(OpenCV CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
+find_package(cppwinrt CONFIG REQUIRED)
 find_package(doctest CONFIG REQUIRED)
 
 # ---------------------------------------------------------------------------
@@ -50,6 +51,7 @@ add_library(hail_hydra_core STATIC
   src/device/mumu_device.cpp
   src/vision/vision.cpp
   src/vision/annotate.cpp
+  src/ocr/ocr.cpp
 )
 
 target_include_directories(hail_hydra_core
@@ -73,6 +75,8 @@ target_link_libraries(hail_hydra_core
     opencv_imgproc
     opencv_imgcodecs
     ws2_32
+    Microsoft::CppWinRT
+    windowsapp
 )
 
 hail_hydra_set_target_flags(hail_hydra_core)
