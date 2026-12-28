@@ -15,6 +15,7 @@ add_executable(hail_hydra_tests
   test_harvest_ipc.cpp
   test_harvest_mode.cpp
   test_harvest_cli.cpp
+  test_gui_flow.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE

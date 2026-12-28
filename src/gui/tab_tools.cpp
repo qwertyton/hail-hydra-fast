@@ -1,0 +1,105 @@
+#include "gui/app.h"
+
+#include "gui/ui_common.h"
+
+#include <algorithm>
+
+namespace hail_hydra {
+namespace gui {
+
+void GuiApp::draw_tools() {
+  const ImGuiStyle& st = ImGui::GetStyle();
+  const float gap = st.ItemSpacing.x;
+  const ImVec2 avail = ImGui::GetContentRegionAvail();
+  const float left_w = std::max(240.0f, (avail.x - gap) * 0.5f);
+  const bool tools_on = core_->tool_buttons_enabled();
+
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
+  ImGui::BeginChild("tools_left", ImVec2(left_w, avail.y), ImGuiChildFlags_None,
+                    ImGuiWindowFlags_None);
+  ImGui::PopStyleVar();
+  {
+    // ---- ตรวจสอบ / เปิดโปรแกรม
+    group_begin("tools_box1", "ตรวจสอบ / เปิดโปรแกรม", ImVec2(0.0f, group_height(2, 4.0f)));
+    const float half = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
+    ImGui::BeginDisabled(!tools_on);
+    if (ImGui::Button("ตรวจสอบระบบ", ImVec2(half, 0.0f))) core_->on_tool_info(dialogs_);
+    ImGui::SameLine();
+    if (ImGui::Button("เปิด MuMu", ImVec2(half, 0.0f))) core_->on_tool_launch(dialogs_);
+    if (ImGui::Button("เปิดเกม", ImVec2(half, 0.0f))) core_->on_tool_start_game(dialogs_);
+    ImGui::SameLine();
+    if (ImGui::Button("แคปหน้าจอ", ImVec2(half, 0.0f))) core_->on_tool_screenshot(dialogs_);
+    ImGui::EndDisabled();
+    group_end();
+
+    ImGui::Spacing();
+    // ---- ไฟล์และสถานะ
+    group_begin("tools_box2", "ไฟล์และสถานะ", ImVec2(0.0f, group_height(2, 4.0f)));
+    const float half2 = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
+    if (ImGui::Button("เปิดโฟลเดอร์ screenshots", ImVec2(half2, 0.0f))) {
+      core_->on_tool_open_screenshots(dialogs_);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!tools_on);
+    if (ImGui::Button("ล้าง screenshots", ImVec2(half2, 0.0f))) {
+      core_->on_tool_clean_screenshots(dialogs_);
+    }
+    if (ImGui::Button("รีเซ็ตสถานะ (state.json)", ImVec2(-1.0f, 0.0f))) {
+      core_->on_tool_reset_state(dialogs_);
+    }
+    ImGui::EndDisabled();
+    group_end();
+
+    ImGui::Spacing();
+    // ---- สลับบัญชี (manual)
+    group_begin("tools_box3", "สลับบัญชี (manual)", ImVec2(0.0f, group_height(2, 16.0f)));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("บัญชีเป้าหมาย:");
+    ImGui::SameLine();
+    const float switch_btn_w = ui::button_width("เริ่มสลับบัญชี");
+    draw_switch_combo("##tools_switch_combo",
+                      std::max(80.0f, ImGui::GetContentRegionAvail().x - switch_btn_w - gap));
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!tools_on);
+    if (ImGui::Button("เริ่มสลับบัญชี")) core_->on_tool_switch_account(dialogs_);
+    ImGui::EndDisabled();
+    ImGui::PushStyleColor(ImGuiCol_Text, ui::vec4(ui::kTextDim));
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(
+        "ต้องหยุดบอทก่อน • บอทจะ login บัญชีที่เลือกแล้วรัน quest ต่อ "
+        "(ข้ามบัญชีที่ทำเสร็จแล้วใน state)");
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    group_end();
+  }
+  ImGui::EndChild();
+
+  ImGui::SameLine();
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
+  ImGui::BeginChild("tools_right", ImVec2(0.0f, avail.y), ImGuiChildFlags_None,
+                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+  ImGui::PopStyleVar();
+  {
+    const float preview_h = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.46f);
+    draw_preview_group("tools_preview_group", "ภาพหน้าจอล่าสุด", ImVec2(0.0f, preview_h));
+    ImGui::Spacing();
+    group_begin("tools_result_group", "ผลลัพธ์",
+                ImVec2(0.0f, std::max(90.0f, ImGui::GetContentRegionAvail().y)));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::vec4(ui::kSurfaceDark));
+    ImGui::PushStyleColor(ImGuiCol_Border, ui::vec4(ui::kBorder));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f, 4.0f));
+    ImGui::BeginChild("##tool_result", ImVec2(0.0f, std::max(40.0f, ImGui::GetContentRegionAvail().y)),
+                      ImGuiChildFlags_Borders, ImGuiWindowFlags_None);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextUnformatted(core_->tool_result().c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    group_end();
+  }
+  ImGui::EndChild();
+}
+
+}  // namespace gui
+}  // namespace hail_hydra

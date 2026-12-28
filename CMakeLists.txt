@@ -70,6 +70,10 @@ add_library(hail_hydra_core STATIC
   src/harvest/logic.cpp
   src/harvest/worker.cpp
   src/harvest/pick.cpp
+  src/gui/settings_form.cpp
+  src/gui/harvest_controller.cpp
+  src/gui/gui_core.cpp
+  src/gui/gui_backend.cpp
 )
 
 target_include_directories(hail_hydra_core
@@ -95,6 +99,7 @@ target_link_libraries(hail_hydra_core
     ws2_32
     user32
     gdi32
+    shell32
     Microsoft::CppWinRT
     windowsapp
 )
@@ -123,6 +128,15 @@ set_target_properties(hail-hydra PROPERTIES
 # ---------------------------------------------------------------------------
 add_executable(hail-hydra-gui WIN32
   src/gui/main_gui.cpp
+  src/gui/app.cpp
+  src/gui/tab_home.cpp
+  src/gui/tab_accounts.cpp
+  src/gui/tab_settings.cpp
+  src/gui/tab_tools.cpp
+  src/gui/tab_harvest.cpp
+  src/gui/d3d11.cpp
+  src/gui/font.cpp
+  src/gui/log_view.cpp
 )
 target_link_libraries(hail-hydra-gui PRIVATE
   hail_hydra_core
@@ -134,6 +148,7 @@ target_link_libraries(hail-hydra-gui PRIVATE
   d3dcompiler
   imm32
   shell32
+  dwmapi
 )
 hail_hydra_set_target_flags(hail-hydra-gui)
 set_target_properties(hail-hydra-gui PROPERTIES

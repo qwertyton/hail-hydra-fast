@@ -68,3 +68,39 @@
 - handler ทั้งหมดถูกย้ายครบทุกตัวตามลำดับ `task_quest` ใน `SPEC.md` §3.4 และ burst order; เทสต์ replay/order ตรวจลำดับ query ของ handler รวมถึง priority death > interrupt ในลูปหลัก และ interrupt > death ใน burst
 - ค่าคงที่ทั้งหมด 155 ตัวจาก `automation.py` lines 24–324 อยู่ใน `src/bot/constants.h` ชื่อเดิมทุกตัว
 - `sleep_human`/`sleep_plain` มี hook สำหรับเทสต์ (`sleep_human_override`, `sleep_plain_override`) ค่าเริ่มต้นเป็น sleep จริงตามปกติ
+
+## Behavioural deviations (Phase 5 — GUI)
+
+GUI ถูกพอร์ตด้วย Dear ImGui + Win32 + Direct3D 11 ตาม `SPEC.md` §3.8 (แทน Tkinter/Pillow)
+ตรรกะฟอร์ม/บัญชี/ล็อก/สถานะ/เฮเวสต์ถูกแยกไว้ใน `src/gui/settings_form.*`, `gui_core.*`,
+`gui_backend.*`, `harvest_controller.*` และมีเทสต์ doctest (`tests/test_gui_flow.cpp`)
+โดยไม่ต้องเปิดหน้าต่าง
+
+| # | จุด | Python (gui.py) | C++ | เหตุผล | สถานะ |
+|---|---|---|---|---|---|
+| G1 | เครื่องมือ GUI / ฟอนต์ / ภาพ | Tkinter + ttk + Pillow (`ImageTk`) | Dear ImGui 1.93 + Win32 + D3D11; ฟอนต์ Leelawadee UI (`LeelawAT.ttf`/`leelawui.ttf`, fallback `tahoma.ttf`) ขนาด 18 (+ merge Tahoma/Segoe UI Symbol สำหรับ ▶ ■ ● ↑ ↓) | `SPEC.md` §3.8 กำหนด ImGui + D3D11 | ทำแล้ว |
+| G2 | กล่องข้อความยืนยัน/แจ้งเตือน | `tkinter.messagebox` (blocks, synchronous) | `Win32Dialogs` ใช้ `MessageBoxW` (blocks, synchronous); ฟอร์มเพิ่ม/แก้ไข/ยืนยันลบบัญชีเป็น ImGui modal | แทน Tk messagebox ด้วย Win32; คงลำดับ/ข้อความไทยเดิม; เทสต์ใช้ `DialogHost` จำลอง | ทำแล้ว |
+| G3 | ปุ่ม/แท็บ/โมดัลบัญชี | Tk Notebook + Toplevel dialog | ปุ่มแท็บวาดเอง (สไตล์มืดเดิม) + `BeginPopupModal` สำหรับเพิ่ม/แก้ไข/ยืนยันลบ | ImGui ไม่มี Notebook/Toplevel; พฤติกรรม/ข้อความเหมือนเดิม | ทำแล้ว |
+| G4 | แท็บหลัก: เลือก task | GUI เดิม hardcode `quest` | มี radio `quest`/`farm` (ค่าเริ่มต้น `quest`) ตาม `SPEC.md` §3.8; สลับบัญชี (`start_account_switch`) ยังรัน `quest` เหมือนเดิม | ข้อกำหนด Phase 5 ให้เลือก task ได้ | ทำแล้ว |
+| G5 | แท็บหลัก: preview ภาพหน้าจอ + สลับบัญชี | preview อยู่เฉพาะแท็บเครื่องมือ (อัปเดตเมื่อกดแคปหน้าจอ) | แสดง preview ทั้งแท็บหลักและเครื่องมือ; `RagnarokBot::preview_callback` (optional, เรียกใน `grab()`) ส่งเฟรมล่าสุดเข้า preview ระหว่างบอทรัน | ข้อกำหนด Phase 5 (live preview, combo สลับบัญชีในแท็บหลัก) โดยไม่เปลี่ยนพฤติกรรมบอท (callback ว่าง = no-op) | ทำแล้ว |
+| G6 | ฟิลด์ settings | 17 ฟิลด์ตาม `SETTINGS_SPEC` | เพิ่ม `templates_dir`, `screenshots_dir`, `logs_dir` (กลุ่ม "โฟลเดอร์ไฟล์") และคีย์ออปชัน `adb_transport`, `foreground_cache_ms`, `match_threads`, `ocr_backend` (กลุ่ม "ตัวเลือกเสริม") + validation ไทย (`auto/socket/process`, `auto/winrt/powershell`, ค่าติดลบ) | `SPEC.md` §5 และข้อกำหนด Phase 5 ให้ครบทุกคีย์ `Config` | ทำแล้ว |
+| G7 | ค่า int เกิน 32-bit ในฟอร์ม settings | Python `int` ไม่จำกัดขนาด | ฟอร์มตอบ error `<label>: ค่าเกินขอบเขตที่รองรับ` | ฟิลด์ `Config` เป็น `int` 32-bit | ทำแล้ว |
+| G8 | แท็บ Harvest: ฟิลด์และปุ่มบันทึก | มีเฉพาะ instance, adb_port, continuous/max_cycles (บันทึกตอนเลือกไอเทม/กดเริ่ม) | เพิ่มฟิลด์ `detect_interval`, `start_cooldown`, `item_tap_delay`, `nav_delay`, `confirm_delay` และปุ่ม "บันทึกการตั้งค่า" (ยังบันทึกตอนเลือกไอเทม/กดเริ่มเหมือนเดิม) | ข้อกำหนด Phase 5 ให้แก้ timing ใน `modes/harvest/config.json` ได้ครบ | ทำแล้ว |
+| G9 | คำสั่ง spawn harvest worker | `hail-hydra-harvest.exe` (frozen) หรือ `python harvest_worker.py` | `<โฟลเดอร์ exe>\hail-hydra.exe harvest-worker` (cwd = โฟลเดอร์ exe) | exe เดียวตาม `SPEC.md` §2.1/§3.6; ไฟล์ IPC (`config.json`/`status.json`/`stop.flag`/`worker.pid`) เหมือนเดิม | ทำแล้ว |
+| G10 | ข้อความ missing template ในแท็บ Harvest | แนะนำ `python -m modes.harvest.pick ...` | คงข้อความเดิมทุกตัวอักษร (ไม่แก้ hint เป็น `hail-hydra harvest-pick`) | รักษาข้อความ/พฤติกรรมเดิมตาม §1.4 | คงเดิม (quirk) |
+| G11 | ไอคอนไอเทม Harvest | `_MEIPASS/assets/harvest/icons/<rel>` หรือ `ROOT/assets/harvest/icons/<rel>` หรือ repo `assets/harvest/icons/<rel>` | หา `root/assets/harvest/icons/<rel>`, `root/modes/harvest/icons/<rel>`, แล้ว fallback `D:\project\hail-hydra\assets\harvest\icons\<rel>` (dev reference) | assets ใน dist อยู่ `assets/harvest/icons`; fallback ช่วยรันจาก build โดยไม่มี assets | ทำแล้ว |
+| G12 | เปิด Notepad แก้ accounts | spawn `notepad.exe`, log บอกให้กด "โหลดใหม่" | spawn `notepad.exe` เหมือนเดิม + thread รอ process ปิดแล้วโหลด accounts ใหม่ให้อัตโนมัติ (ถ้าไม่มี dirty) | ข้อกำหนด Phase 5 ("reload after close") | ทำแล้ว |
+| G13 | เตือนก่อนสลับแท็บออกจากแท็บบัญชี | ไม่มี | ถ้า `accounts_dirty` จะถามยืนยันก่อนออกจากแท็บบัญชี | ข้อกำหนด Phase 5 ("dirty flag + warn before exit/switch tab") | ทำแล้ว |
+| G14 | รูปแบบไฟล์ log ของ GUI | `%(asctime)s %(levelname)s %(message)s` (ไม่มีชื่อ logger) | ใช้ `core::Logger` เดิม: `YYYY-MM-DD HH:MM:SS LEVEL name message` | ใช้ logger กลางของโปรเจกต์ (SPEC §3.1); log view ตัดชื่อ logger และจัดรูปแบบ `HH:MM:SS  LEVEL    message` เหมือน Python | ทำแล้ว |
+| G15 | ข้อความ log prune screenshots จากแท็บเครื่องมือ | `gui.py prune_screenshots` log "ลบภาพหน้าจอเก่าแล้ว ..." | เรียก `core::prune_screenshots()` ซึ่ง log "ลบภาพเก่าใน screenshots/ แล้ว ..." | ใช้ API กลางที่เทสต์แล้ว (SPEC §3.1/§8) | ทำแล้ว |
+| G16 | DEBUG log ใน GUI | logger ระดับ INFO กรอง debug ทิ้ง | `core::Logger` ส่งทุก level; log view แสดง DEBUG เป็นสี INFO | พฤติกรรมของ `core::Logger` เดิม | ทำแล้ว |
+| G17 | DPI / ขนาดหน้าต่าง | `SetProcessDpiAwareness(1)`, geometry 1080x780 | `ImGui_ImplWin32_EnableDpiAwareness()`, 1200x800 (คูณ dpi scale), ฟอนต์ 18 px × dpi scale, style scale ตาม dpi | ข้อกำหนด Phase 5 (1200x800) | ทำแล้ว |
+| G18 | Error handling ตอน `on_start`/`on_tool_switch_account` อ่าน `config.json` ไม่ได้ | exception หลุดเข้า Tk callback (พิมพ์ traceback) | แสดง dialog "เริ่มบอทไม่สำเร็จ" พร้อมข้อความ error | C++ ต้องจับ exception ไม่ให้ crash | ทำแล้ว |
+| G19 | `HarvestController.start` ปิด handle เดิม | Python `Popen` เดิมถูก GC | ปิด `HANDLE` ของ worker ที่จบแล้วก่อน spawn ใหม่ | กัน handle leak บน Windows | ทำแล้ว |
+
+### Verification notes (Phase 5)
+
+- `GuiCore` / `HarvestController` / `settings_form` อยู่ใน `hail_hydra_core` และเทสต์ด้วย `tests/test_gui_flow.cpp` (fake bot/tool backend + `DialogHost` จำลอง + temp app root) ครอบคลุม flow เดิมจาก `tests/test_gui_flow.py`: start/stop, cycles mode, invalid cycles, switch account, accounts edit/save roundtrip, cannot save empty, tool reset-state worker, controls locked while running, plus settings form/validation/optional keys, log formatting, state text, harvest form/status/controller
+- ปิดหน้าต่าง: ถ้าบอทรันอยู่ถามยืนยัน -> `request_stop()` -> รอ worker สูงสุด 8 วิ (UI ยังวาดเฟรม "กำลังหยุดก่อนปิดหน้าต่าง..." ได้) -> ถามบันทึก accounts ที่ค้าง -> `HarvestController.shutdown()` เขียน `stop.flag` รอ worker สูงสุด 4 วิแล้วจึง `TerminateProcess` -> ทำลาย texture/ImGui/D3D11; ถ้ามี worker/tool thread ค้างเกินกำหนดจะ detach แล้วออกทันที (`_Exit`) เพื่อไม่ให้ hang ตอนปิด
+- smoke test (manual/headless): เปิด `dist\hail-hydra-gui.exe` หน้าต่าง 1200x800 ปิดด้วย `WM_CLOSE` ออก exit code 0; สลับดูครบ 5 แท็บ; เปิด modal เพิ่มบัญชี; ฟอนต์ไทย+สัญลักษณ์แสดงครบ; ไม่มี ImGui error overlay
+- ปุ่มเริ่ม Harvest ที่ไม่มี template จะขึ้นกล่องคำเตือนตามข้อความ Python; worker จริงถูก spawn เป็น process แยก (`hail-hydra.exe harvest-worker`) และสื่อสารผ่านไฟล์ IPC เดิม

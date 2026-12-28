@@ -18,7 +18,16 @@ using bot_detail::fmt;
 
 // ---------- persistent state (defined in engine.cpp too? keep single definition there) ----------
 
-cv::Mat RagnarokBot::grab() { return device->screenshot(); }
+cv::Mat RagnarokBot::grab() {
+  cv::Mat screen = device->screenshot();
+  if (preview_callback) {
+    try {
+      preview_callback(screen);
+    } catch (...) {
+    }
+  }
+  return screen;
+}
 
 std::string RagnarokBot::foreground_package() {
   // Python: try device.foreground_package() except Exception -> debug log, "".
