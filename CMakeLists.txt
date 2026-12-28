@@ -44,6 +44,7 @@ add_library(hail_hydra_core STATIC
   src/core/time_util.cpp
   src/core/logging.cpp
   src/core/imgio.cpp
+  src/core/screenshots.cpp
   src/device/win_process.cpp
   src/device/adb_client.cpp
   src/device/mumu_device.cpp
@@ -81,8 +82,13 @@ hail_hydra_set_target_flags(hail_hydra_core)
 # ---------------------------------------------------------------------------
 add_executable(hail-hydra
   src/cli/main_cli.cpp
+  src/cli/roi_picker.cpp
 )
-target_link_libraries(hail-hydra PRIVATE hail_hydra_core)
+target_link_libraries(hail-hydra PRIVATE
+  hail_hydra_core
+  user32
+  gdi32
+)
 hail_hydra_set_target_flags(hail-hydra)
 set_target_properties(hail-hydra PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/dist"

@@ -4,6 +4,7 @@ add_executable(hail_hydra_tests
   test_core.cpp
   test_vision.cpp
   test_adb_client.cpp
+  test_cli.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE
@@ -13,6 +14,7 @@ target_link_libraries(hail_hydra_tests PRIVATE
 
 target_compile_definitions(hail_hydra_tests PRIVATE
   HAIL_HYDRA_TESTS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+  HAIL_HYDRA_DIST_DIR="${CMAKE_SOURCE_DIR}/dist"
 )
 
 target_compile_options(hail_hydra_tests PRIVATE
