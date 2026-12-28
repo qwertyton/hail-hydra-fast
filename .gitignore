@@ -2,8 +2,8 @@ dist/
 build/
 out/
 vcpkg_installed/
-logs/
-screenshots/
+/logs/
+/screenshots/
 accounts.txt
 accounts.json
 state.json
@@ -13,3 +13,5 @@ modes/harvest/status.json
 *.flag
 .vs/
 CMakeUserPresets.json
+__pycache__/
+*.pyc

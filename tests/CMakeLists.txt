@@ -1,6 +1,9 @@
 add_executable(hail_hydra_tests
   main.cpp
   smoke_test.cpp
+  test_core.cpp
+  test_vision.cpp
+  test_adb_client.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE
@@ -8,6 +11,18 @@ target_link_libraries(hail_hydra_tests PRIVATE
   doctest::doctest
 )
 
+target_compile_definitions(hail_hydra_tests PRIVATE
+  HAIL_HYDRA_TESTS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
+target_compile_options(hail_hydra_tests PRIVATE
+  $<$<CXX_COMPILER_ID:MSVC>:/wd4275>  # doctest/OpenCV headers are not ours
+)
+
 hail_hydra_set_target_flags(hail_hydra_tests)
+
+set_target_properties(hail_hydra_tests PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
 
 add_test(NAME hail_hydra_tests COMMAND hail_hydra_tests)

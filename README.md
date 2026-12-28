@@ -11,8 +11,8 @@ GUI (Dear ImGui + Win32 + D3D11), OCR และ Harvest mode
 
 | เฟส | สถานะ |
 |---|---|
-| Phase 0 — โครง repo, toolchain, build เปล่า, tests, assets, baseline | ดำเนินการ |
-| Phase 1 — core + device + vision | ยังไม่เริ่ม |
+| Phase 0 — โครง repo, toolchain, build เปล่า, tests, assets, baseline | เสร็จ |
+| Phase 1 — core + device + vision | เสร็จ (unit + golden + fake ADB server ผ่าน) |
 | Phase 2 — CLI ครบทุกคำสั่ง | ยังไม่เริ่ม |
 | Phase 3 — automation engine | ยังไม่เริ่ม |
 | Phase 4 — harvest | ยังไม่เริ่ม |

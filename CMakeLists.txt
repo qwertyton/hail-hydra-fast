@@ -36,6 +36,19 @@ find_package(doctest CONFIG REQUIRED)
 # ---------------------------------------------------------------------------
 add_library(hail_hydra_core STATIC
   src/core/version.cpp
+  src/core/utf8.cpp
+  src/core/paths.cpp
+  src/core/config.cpp
+  src/core/state.cpp
+  src/core/accounts.cpp
+  src/core/time_util.cpp
+  src/core/logging.cpp
+  src/core/imgio.cpp
+  src/device/win_process.cpp
+  src/device/adb_client.cpp
+  src/device/mumu_device.cpp
+  src/vision/vision.cpp
+  src/vision/annotate.cpp
 )
 
 target_include_directories(hail_hydra_core
@@ -58,6 +71,7 @@ target_link_libraries(hail_hydra_core
     opencv_core
     opencv_imgproc
     opencv_imgcodecs
+    ws2_32
 )
 
 hail_hydra_set_target_flags(hail_hydra_core)
