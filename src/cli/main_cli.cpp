@@ -14,6 +14,8 @@
 #include "core/version.h"
 #include "device/device_error.h"
 #include "device/mumu_device.h"
+#include "harvest/pick.h"
+#include "harvest/worker.h"
 #include "vision/vision.h"
 
 #include <windows.h>
@@ -361,6 +363,7 @@ void print_top_help() {
       "                       id/pass -> ล็อกอิน -> เข้าตัวละคร)\n"
       "    run                เริ่มบอท (Ctrl+C เพื่อหยุด)\n"
       "    harvest-worker     รัน harvest worker (โหมดเก็บเกี่ยว)\n"
+      "    harvest-pick       แคป/ครอป template ของโหมด Harvest\n"
       "\n"
       "options:\n"
       "  -h, --help           show this help message and exit\n"
@@ -386,7 +389,8 @@ void print_command_help(const std::string& cmd) {
   else if (cmd == "clean") std::printf("usage: hail-hydra clean [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                               [--max MAX] [--days DAYS]\n\nลบภาพเก่าใน screenshots/ (ตามจำนวน/อายุที่กำหนด)\n\noptions:\n  --max MAX          เก็บภาพใหม่สุดไม่เกินกี่ไฟล์ (ค่าเริ่มต้นจาก config: 200)\n  --days DAYS        ลบภาพที่เก่ากว่ากี่วัน (0 = ไม่จำกัดอายุ)\n");
   else if (cmd == "switch") std::printf("usage: hail-hydra switch [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                                [--index INDEX] [--cycles CYCLES]\n\nสลับไปบัญชีถัดไปใน accounts.txt\n\noptions:\n  --index INDEX      index ใน accounts.txt ที่ต้องการสลับไป (เริ่มที่ 0)\n  --cycles CYCLES    วนบอทต่อหลังล็อกอินกี่รอบ (0 = ไม่จำกัด)\n");
   else if (cmd == "run") std::printf("usage: hail-hydra run [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                             [--task TASK] [--cycles CYCLES]\n\nเริ่มบอท (Ctrl+C เพื่อหยุด)\n\noptions:\n  --task TASK        ชื่องาน: quest = เดินเควสออโต้ (ค่าเริ่มต้น), farm = ตัวอย่างฟาร์ม\n  --cycles CYCLES    วนกี่รอบ (0 = ไม่จำกัด)\n");
-  else if (cmd == "harvest-worker") std::printf("usage: hail-hydra harvest-worker [-h] [--instance N] [--adb-port P]\n                                     [--item ITEM] [--max-cycles N] [--continuous]\n                                     [--config PATH] [--dry-run]\n\nรัน harvest worker (โหมดเก็บเกี่ยว)\n");
+  else if (cmd == "harvest-worker") std::printf("usage: hail-hydra harvest-worker [-h] [--instance INSTANCE] [--adb-port ADB_PORT]\n                                 [--item ITEM] [--max-cycles MAX_CYCLES]\n                                 [--continuous] [--config CONFIG] [--dry-run]\n\nHail Hydra — Harvest worker (separate process)\n");
+  else if (cmd == "harvest-pick") std::printf("usage: hail-hydra harvest-pick [-h] [--instance INSTANCE] [--source SOURCE]\n                               [--roi ROI] name\n\nแคป/ครอป template ของโหมด Harvest\n");
 }
 
 ParsedArgs parse_command(const CommandContext& ctx, const std::set<std::string>& value_opts,
@@ -956,13 +960,28 @@ int cmd_run(const CommandContext& ctx) {
   return finish_after_loop(logger, 0);
 }
 
-int cmd_harvest_placeholder(const CommandContext& ctx) {
-  if (std::find(ctx.tokens.begin(), ctx.tokens.end(), "-h") != ctx.tokens.end() ||
-      std::find(ctx.tokens.begin(), ctx.tokens.end(), "--help") != ctx.tokens.end()) {
-    print_command_help("harvest-worker");
-    return 0;
+int cmd_harvest_worker(const CommandContext& ctx) {
+  std::vector<std::string> args;
+  if (auto it = ctx.pre_common.find("--instance"); it != ctx.pre_common.end()) {
+    args.push_back("--instance");
+    args.push_back(it->second);
   }
-  throw CliError("คำสั่ง harvest-worker จะพร้อมใช้งานหลังพอร์ต harvest mode (Phase 4)");
+  if (auto it = ctx.pre_common.find("--port"); it != ctx.pre_common.end()) {
+    args.push_back("--adb-port");
+    args.push_back(it->second);
+  }
+  args.insert(args.end(), ctx.tokens.begin(), ctx.tokens.end());
+  return worker_main(args);
+}
+
+int cmd_harvest_pick(const CommandContext& ctx) {
+  std::vector<std::string> args;
+  if (auto it = ctx.pre_common.find("--instance"); it != ctx.pre_common.end()) {
+    args.push_back("--instance");
+    args.push_back(it->second);
+  }
+  args.insert(args.end(), ctx.tokens.begin(), ctx.tokens.end());
+  return harvest_pick_main(args);
 }
 
 int run_cli(int argc, char** argv) {
@@ -1013,7 +1032,8 @@ int run_cli(int argc, char** argv) {
 
   const std::set<std::string> commands = {
       "info", "launch", "shot", "tap", "swipe", "key", "apps", "start", "pick",
-      "find", "accounts", "state", "reset-state", "clean", "switch", "run", "harvest-worker"};
+      "find", "accounts", "state", "reset-state", "clean", "switch", "run", "harvest-worker",
+      "harvest-pick"};
   if (commands.count(ctx.command) == 0) {
     throw UsageError("argument คำสั่ง: invalid choice: '" + ctx.command + "'");
   }
@@ -1035,7 +1055,8 @@ int run_cli(int argc, char** argv) {
   if (cmd == "clean") return cmd_clean(ctx);
   if (cmd == "switch") return cmd_switch(ctx);
   if (cmd == "run") return cmd_run(ctx);
-  if (cmd == "harvest-worker") return cmd_harvest_placeholder(ctx);
+  if (cmd == "harvest-worker") return cmd_harvest_worker(ctx);
+  if (cmd == "harvest-pick") return cmd_harvest_pick(ctx);
   return 2;
 }
 

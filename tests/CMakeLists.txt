@@ -12,6 +12,9 @@ add_executable(hail_hydra_tests
   test_automation_resist_soldier.cpp
   test_automation_stop.cpp
   test_automation_engine.cpp
+  test_harvest_ipc.cpp
+  test_harvest_mode.cpp
+  test_harvest_cli.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE
