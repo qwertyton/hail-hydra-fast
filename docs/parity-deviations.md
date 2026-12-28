@@ -8,6 +8,31 @@
 | # | จุด | Python | C++ | เหตุผล | สถานะ |
 |---|---|---|---|---|---|
 | 1 | `hail-hydra pick` ไม่มี `--roi` | ใช้ `cv2.selectROI` (OpenCV highgui) | หน้าต่างเลือก ROI แบบ Win32 แบบง่ายใน exe เดียวกัน; ถ้าไม่มีหน้าจอ interactive → error บอกให้ใช้ `--roi` | ไม่ link `opencv_highgui` ตาม SPEC §6.2 | วางแผน (Phase 2) |
+| 2 | `hail-hydra harvest-pick` (พอร์ต `modes/harvest/pick.py`) | รันแยกด้วย `python -m modes.harvest.pick NAME [--instance N] [--source PATH] [--roi x y w h]` | คำสั่งใหม่ `hail-hydra harvest-pick ...` และใช้ Win32 picker ตัวเดียวกับ `pick` (`src/cli/roi_picker.cpp`) | ไม่มี `cv2.selectROI`/highgui; ต้องมีทางเรียกใช้จาก exe เดียว; ถ้าไม่มีหน้าจอ interactive → error บอกให้ใช้ `--roi`; parse `--roi` ผิดพิมพ์ข้อความแทน traceback | ทำแล้ว (Phase 4) |
+| 3 | `harvest-worker` exception log | `log.exception("harvest worker ล้มเหลว")` พิมพ์ traceback ต่อท้าย | พิมพ์ ERROR บรรทัดเดียว `harvest worker ล้มเหลว: <what>` | `core::Logger` ไม่มี stack trace; ข้อความ/level/ชื่อ logger เดิม | ทำแล้ว (Phase 4) |
+| 4 | `HarvestValueError` / `HarvestFileNotFound` | Python `ValueError` / `FileNotFoundError` | C++ `HarvestValueError` (สืบทอด `std::invalid_argument`) / `HarvestFileNotFound` (สืบทอด `std::runtime_error`) | คงการแยกชนิด exception เพื่อให้ worker map เป็น exit code 1/2 เหมือน Python | ทำแล้ว (Phase 4) |
+
+## Python quirks preserved in Phase 4 (intentionally NOT fixed)
+
+ตาม SPEC §1.4 ห้ามแก้บั๊กของ Python ระหว่างพอร์ต รายการต่อไปนี้พอร์ตตรงตามพฤติกรรมเดิม:
+
+1. `HarvestBot._emit()` เรียก `status_cb(payload)` แบบ positional dict แต่ `worker.py` ส่ง
+   `status_cb=status.update` ซึ่ง `_StatusWriter.update(self, **changes)` รับเฉพาะ keyword args
+   → raise `TypeError` และถูก `except Exception: pass` ใน `_emit` กลืนทิ้ง
+   ดังนั้น event `selecting`/`harvesting`/`navigating`/`stopping` จาก harvest loop
+   **ไม่ถูกเขียนลง `status.json`** ใน worker (มีเฉพาะ state จาก worker โดยตรง: starting → connecting →
+   running → stopped/error + heartbeat/updated_at + final cycles) — C++ จำลองด้วย callback ที่ throw
+   จาก `_emit` เช่นกัน; ส่วน unit test ของ `HarvestBot` ยังได้รับ payload ผ่าน callback ปกติเหมือน `test_harvest_mode.py`
+2. `harvest-worker --config PATH`: ใช้ `HarvestPaths.under(Path(PATH).parent)` แล้วอ่าน
+   `<parent>/config.json` (ไม่ใช้ชื่อไฟล์ `PATH` ตรง ๆ) และเขียน `status.json`/`worker.pid`/`stop.flag`
+   ใน `<parent>` เดียวกัน
+3. `--max-cycles N` โดยไม่ใส่ `--continuous` จะบังคับ `continuous = False` เสมอ (แม้ config เดิมเป็น true);
+   ถ้าใส่ `--continuous` ด้วยจะกลายเป็น true
+4. `setup_logging(paths)` ไม่ได้ใช้ `paths` — path ของ log มาจาก `Config.load().logs_path` ของ app root
+   (`logs/harvest_YYYYMMDD.log`) เสมอ แม้ระบุ `--config` ไปที่อื่น
+5. `HarvestBot._load_state`/`_save_state` เป็น no-op (ไม่แตะ `state.json` ของ quest/farm)
+6. `HarvestConfig.from_dict`: `nav_templates.tab/start` ที่ไม่ใช่ dict (และไม่ใช่ null) จะถูกแทนที่ด้วย
+   สตริง; ค่าใน `stop_templates` เก็บตาม `str(x)` เดิม (มีช่องว่างหน้า/หลังได้) โดยกรองด้วย `str(x).strip()`
 
 ## Build / environment deviations
 

@@ -52,6 +52,14 @@ add_library(hail_hydra_core STATIC
   src/vision/vision.cpp
   src/vision/annotate.cpp
   src/ocr/ocr.cpp
+  src/cli/roi_picker.cpp
+  src/harvest/paths.cpp
+  src/harvest/items.cpp
+  src/harvest/settings.cpp
+  src/harvest/ipc.cpp
+  src/harvest/logic.cpp
+  src/harvest/worker.cpp
+  src/harvest/pick.cpp
 )
 
 target_include_directories(hail_hydra_core
@@ -75,6 +83,8 @@ target_link_libraries(hail_hydra_core
     opencv_imgproc
     opencv_imgcodecs
     ws2_32
+    user32
+    gdi32
     Microsoft::CppWinRT
     windowsapp
 )
@@ -86,7 +96,6 @@ hail_hydra_set_target_flags(hail_hydra_core)
 # ---------------------------------------------------------------------------
 add_executable(hail-hydra
   src/cli/main_cli.cpp
-  src/cli/roi_picker.cpp
 )
 target_link_libraries(hail-hydra PRIVATE
   hail_hydra_core

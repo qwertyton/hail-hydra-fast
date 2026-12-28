@@ -6,6 +6,9 @@ add_executable(hail_hydra_tests
   test_adb_client.cpp
   test_cli.cpp
   test_ocr.cpp
+  test_harvest_ipc.cpp
+  test_harvest_mode.cpp
+  test_harvest_cli.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE
