@@ -1,0 +1,15 @@
+dist/
+build/
+out/
+vcpkg_installed/
+logs/
+screenshots/
+accounts.txt
+accounts.json
+state.json
+*.user
+modes/harvest/status.json
+*.pid
+*.flag
+.vs/
+CMakeUserPresets.json

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "hail-hydra-cpp",
+  "version-string": "0.1.0",
+  "description": "Native C++20 port of the Hail Hydra Ragnarok: The New World bot",
+  "homepage": "https://github.com/",
+  "builtin-baseline": "588f8a06f26b084166d21bebed7c6498f2332ddc",
+  "dependencies": [
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "jpeg",
+        "png"
+      ]
+    },
+    "nlohmann-json",
+    "doctest",
+    {
+      "name": "imgui",
+      "features": [
+        "dx11-binding",
+        "win32-binding"
+      ]
+    },
+    "cppwinrt"
+  ]
+}

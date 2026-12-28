@@ -1,0 +1,8 @@
+#pragma once
+
+// Generated from src/core/version.h.in by CMake configure_file().
+#define HAIL_HYDRA_VERSION "@HAIL_HYDRA_VERSION@"
+#define HAIL_HYDRA_VERSION_MAJOR @HAIL_HYDRA_VERSION_MAJOR@
+#define HAIL_HYDRA_VERSION_MINOR @HAIL_HYDRA_VERSION_MINOR@
+#define HAIL_HYDRA_VERSION_PATCH @HAIL_HYDRA_VERSION_PATCH@
+#define HAIL_HYDRA_APP_NAME "Hail Hydra"

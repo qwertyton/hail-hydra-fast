@@ -1,0 +1,105 @@
+cmake_minimum_required(VERSION 3.25)
+
+include(cmake/Version.cmake)
+project(hail_hydra VERSION ${HAIL_HYDRA_VERSION} LANGUAGES CXX)
+
+if(NOT WIN32)
+  message(FATAL_ERROR "Hail Hydra C++ targets Windows 10/11 x64 only.")
+endif()
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(CompilerFlags)
+include(CopyAssets)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Static CRT (/MT, /MTd) to match the vcpkg x64-windows-static triplet.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Generated headers live under build/generated/hail_hydra/.
+set(HAIL_HYDRA_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/core/version.h.in"
+  "${HAIL_HYDRA_GENERATED_DIR}/hail_hydra/version.h"
+  @ONLY
+)
+
+find_package(OpenCV CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
+find_package(doctest CONFIG REQUIRED)
+
+# ---------------------------------------------------------------------------
+# hail_hydra_core (static library shared by CLI, GUI and tests)
+# ---------------------------------------------------------------------------
+add_library(hail_hydra_core STATIC
+  src/core/version.cpp
+)
+
+target_include_directories(hail_hydra_core
+  PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${HAIL_HYDRA_GENERATED_DIR}"
+)
+
+target_compile_definitions(hail_hydra_core
+  PUBLIC
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+    UNICODE
+    _UNICODE
+)
+
+target_link_libraries(hail_hydra_core
+  PUBLIC
+    nlohmann_json::nlohmann_json
+    opencv_core
+    opencv_imgproc
+    opencv_imgcodecs
+)
+
+hail_hydra_set_target_flags(hail_hydra_core)
+
+# ---------------------------------------------------------------------------
+# hail-hydra.exe (CLI)
+# ---------------------------------------------------------------------------
+add_executable(hail-hydra
+  src/cli/main_cli.cpp
+)
+target_link_libraries(hail-hydra PRIVATE hail_hydra_core)
+hail_hydra_set_target_flags(hail-hydra)
+set_target_properties(hail-hydra PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/dist"
+  OUTPUT_NAME "hail-hydra"
+)
+
+# ---------------------------------------------------------------------------
+# hail-hydra-gui.exe (Win32 GUI, no console)
+# ---------------------------------------------------------------------------
+add_executable(hail-hydra-gui WIN32
+  src/gui/main_gui.cpp
+)
+target_link_libraries(hail-hydra-gui PRIVATE
+  hail_hydra_core
+  imgui::imgui
+  user32
+  gdi32
+  d3d11
+  dxgi
+  d3dcompiler
+  imm32
+  shell32
+)
+hail_hydra_set_target_flags(hail-hydra-gui)
+set_target_properties(hail-hydra-gui PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/dist"
+  OUTPUT_NAME "hail-hydra-gui"
+)
+
+# ---------------------------------------------------------------------------
+# Tests (doctest + CTest)
+# ---------------------------------------------------------------------------
+enable_testing()
+add_subdirectory(tests)
