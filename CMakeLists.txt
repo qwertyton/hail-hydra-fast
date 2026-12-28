@@ -52,6 +52,16 @@ add_library(hail_hydra_core STATIC
   src/vision/vision.cpp
   src/vision/annotate.cpp
   src/ocr/ocr.cpp
+  src/bot/actions.cpp
+  src/bot/engine.cpp
+  src/bot/handlers/popups.cpp
+  src/bot/handlers/dialogue.cpp
+  src/bot/handlers/class_login.cpp
+  src/bot/handlers/quest_guide.cpp
+  src/bot/handlers/board_brave.cpp
+  src/bot/handlers/wish_forge_pet_photo.cpp
+  src/bot/handlers/resist_inventory.cpp
+  src/bot/handlers/misc.cpp
 )
 
 target_include_directories(hail_hydra_core

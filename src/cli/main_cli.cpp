@@ -1,4 +1,5 @@
 // hail-hydra.exe — CLI entry point (port of bot.py).
+#include "bot/engine.h"
 #include "cli/roi_picker.h"
 #include "core/accounts.h"
 #include "core/config.h"
@@ -20,6 +21,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -836,20 +838,122 @@ int cmd_clean(const CommandContext& ctx) {
   return 0;
 }
 
-int cmd_switch_placeholder(const CommandContext& ctx) {
+std::atomic<RagnarokBot*> g_active_bot{nullptr};
+std::atomic<bool> g_console_interrupted{false};
+
+BOOL WINAPI console_ctrl_handler(DWORD ctrl_type) {
+  if (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT) {
+    g_console_interrupted.store(true);
+    RagnarokBot* bot = g_active_bot.load();
+    if (bot != nullptr) bot->request_stop();
+    return TRUE;
+  }
+  return FALSE;
+}
+
+struct ConsoleCtrlGuard {
+  explicit ConsoleCtrlGuard(RagnarokBot* bot) {
+    g_console_interrupted.store(false);
+    g_active_bot.store(bot);
+    SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
+  }
+  ~ConsoleCtrlGuard() {
+    SetConsoleCtrlHandler(console_ctrl_handler, FALSE);
+    g_active_bot.store(nullptr);
+  }
+  ConsoleCtrlGuard(const ConsoleCtrlGuard&) = delete;
+  ConsoleCtrlGuard& operator=(const ConsoleCtrlGuard&) = delete;
+};
+
+void setup_bot_logging(const Config& cfg, Logger& logger) {
+  const fs::path log_file = cfg.logs_path() / daily_log_file_name("bot");
+  logger.configure_file(log_file, true);
+  logger.info("bot", "บันทึก log ลงไฟล์: " + path_to_utf8(log_file));
+}
+
+int finish_after_loop(Logger& logger, int normal_exit_code) {
+  if (g_console_interrupted.load()) {
+    logger.info("bot.automation", "ได้รับ Ctrl+C — กำลังหยุด...");
+    std::printf("\nหยุดแล้ว\n");
+    return 130;
+  }
+  return normal_exit_code;
+}
+
+int cmd_switch(const CommandContext& ctx) {
   ParsedArgs parsed = parse_command(ctx, {"--index", "--cycles"}, {});
   CommonOptions common = common_from(parsed, ctx.pre_common);
   if (common.help) { print_command_help("switch"); return 0; }
-  (void)common;
-  throw CliError("คำสั่ง switch จะพร้อมใช้งานหลังพอร์ต automation engine (Phase 3)");
+  ensure_positional_count(parsed, 0, "");
+  std::optional<int> index;
+  if (auto it = parsed.values.find("--index"); it != parsed.values.end()) {
+    index = parse_int_arg(it->second, "--index");
+  }
+  int cycles = 0;
+  if (auto it = parsed.values.find("--cycles"); it != parsed.values.end()) {
+    cycles = parse_int_arg(it->second, "--cycles");
+  }
+  Config cfg = make_cfg(common);
+  Logger logger;
+  setup_bot_logging(cfg, logger);
+  MumuDevice dev(cfg);
+  dev.connect(common.wait);
+  Vision vision(cfg.templates_path(), cfg.match_threshold);
+  RagnarokBot bot(dev, vision, cfg, logger);
+  const std::string index_text = index ? std::to_string(*index) : "None";
+  logger.info("bot.automation",
+              bot_detail::fmt("คำสั่งสลับบัญชี (login list) — target index = %s",
+                              index_text.c_str()));
+  ConsoleCtrlGuard guard(&bot);
+  if (!bot.start_account_switch(index, "manual")) return 1;
+  bot.run_loop("quest", cycles != 0 ? std::optional<int>(cycles) : std::nullopt);
+  return finish_after_loop(logger, 0);
 }
 
-int cmd_run_placeholder(const CommandContext& ctx) {
+int cmd_run(const CommandContext& ctx) {
   ParsedArgs parsed = parse_command(ctx, {"--task", "--cycles"}, {});
   CommonOptions common = common_from(parsed, ctx.pre_common);
   if (common.help) { print_command_help("run"); return 0; }
-  (void)common;
-  throw CliError("คำสั่ง run จะพร้อมใช้งานหลังพอร์ต automation engine (Phase 3)");
+  ensure_positional_count(parsed, 0, "");
+  std::string task = "quest";
+  if (auto it = parsed.values.find("--task"); it != parsed.values.end()) task = it->second;
+  int cycles = 0;
+  if (auto it = parsed.values.find("--cycles"); it != parsed.values.end()) {
+    cycles = parse_int_arg(it->second, "--cycles");
+  }
+  Config cfg = make_cfg(common);
+  Logger logger;
+  setup_bot_logging(cfg, logger);
+  prune_screenshots(cfg, &logger);
+  MumuDevice dev(cfg);
+  dev.connect(common.wait);
+  Vision vision(cfg.templates_path(), cfg.match_threshold);
+  const auto names = vision.template_names();
+  std::string size = "?";
+  try {
+    const auto [w, h] = dev.display_size();
+    size = std::to_string(w) + "x" + std::to_string(h);
+  } catch (const DeviceError&) {
+    size = "?";
+  }
+  std::string names_text;
+  for (const auto& n : names) {
+    if (!names_text.empty()) names_text += ", ";
+    names_text += n;
+  }
+  if (names_text.empty()) names_text = "(ยังไม่มี)";
+  const std::string serial = dev.serial() ? *dev.serial() : "None";
+  logger.info("bot.automation",
+              bot_detail::fmt("เชื่อมต่อ ADB %s | จอ %s | templates: %s", serial.c_str(),
+                              size.c_str(), names_text.c_str()));
+  if (names.empty()) {
+    logger.warning("bot.automation",
+                   "ยังไม่มี template — บอทจะแคปจอวนไปเรื่อย ๆ ยังไม่คลิกอะไร (สร้าง templates ก่อน)");
+  }
+  RagnarokBot bot(dev, vision, cfg, logger);
+  ConsoleCtrlGuard guard(&bot);
+  bot.run_loop(task, cycles != 0 ? std::optional<int>(cycles) : std::nullopt);
+  return finish_after_loop(logger, 0);
 }
 
 int cmd_harvest_placeholder(const CommandContext& ctx) {
@@ -929,8 +1033,8 @@ int run_cli(int argc, char** argv) {
   if (cmd == "state") return cmd_state(ctx);
   if (cmd == "reset-state") return cmd_reset_state(ctx);
   if (cmd == "clean") return cmd_clean(ctx);
-  if (cmd == "switch") return cmd_switch_placeholder(ctx);
-  if (cmd == "run") return cmd_run_placeholder(ctx);
+  if (cmd == "switch") return cmd_switch(ctx);
+  if (cmd == "run") return cmd_run(ctx);
   if (cmd == "harvest-worker") return cmd_harvest_placeholder(ctx);
   return 2;
 }

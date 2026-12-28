@@ -78,6 +78,23 @@ TEST_CASE("CLI: help and usage errors") {
   CHECK(find_help.exit_code == 0);
   CHECK(contains(find_help.stdout_data, "usage: hail-hydra find"));
 
+  auto run_help = sb.run({"run", "--help"});
+  CHECK(run_help.exit_code == 0);
+  CHECK(contains(run_help.stdout_data, "usage: hail-hydra run"));
+  CHECK(contains(run_help.stdout_data, "--task TASK"));
+  CHECK(contains(run_help.stdout_data, "--cycles CYCLES"));
+
+  auto switch_help = sb.run({"switch", "--help"});
+  CHECK(switch_help.exit_code == 0);
+  CHECK(contains(switch_help.stdout_data, "usage: hail-hydra switch"));
+  CHECK(contains(switch_help.stdout_data, "--index INDEX"));
+  CHECK(contains(switch_help.stdout_data, "--cycles CYCLES"));
+
+  auto bad_run_cycles = sb.run({"run", "--cycles", "abc"});
+  CHECK(bad_run_cycles.exit_code == 2);
+  auto bad_switch_index = sb.run({"switch", "--index", "abc"});
+  CHECK(bad_switch_index.exit_code == 2);
+
   auto no_args = sb.run({});
   CHECK(no_args.exit_code == 2);
 

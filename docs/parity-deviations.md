@@ -27,3 +27,19 @@
 - `MumuDevice::connect/reconnect` ยังใช้ `adb.exe` (process) เหมือน Python ในทุก transport mode; socket mode ใช้กับ `shell`/`exec:screencap` เท่านั้น (คำสั่งอื่น fallback ไป `adb.exe`)
 - OCR (`src/ocr/ocr.cpp`): `ocr_backend = "powershell"` เป็นค่าเริ่มต้น (เหมือน Python: spawn `powershell.exe -File bot/ocr.ps1`); `winrt`/`auto` ใช้ Windows.Media.Ocr ในโปรเซสผ่าน C++/WinRT และ fallback ไป PowerShell เมื่อสร้าง engine ไม่ได้/error — เทสต์ `test_ocr.cpp` ยืนยันว่า WinRT ให้ผลตรงกับ PowerShell ทุกบรรทัด (ข้อความ + x/y/w/h) บน `tests/fixtures/screenshots/login_state.png` (ปัดเศษแบบ nearest-even เหมือน `[Math]::Round`)
 - `OcrEngine` ใช้ path ของ `ocr.ps1` เป็น `<exe dir>\bot\ocr.ps1` (ตรงกับ `dist\bot\ocr.ps1`) ไม่มี fallback ไป `_MEIPASS` แบบ PyInstaller
+
+## Behavioural deviations (Phase 3 — automation engine)
+
+| # | จุด | Python | C++ | เหตุผล | สถานะ |
+|---|---|---|---|---|---|
+| 2 | `run`/`switch` กด Ctrl+C | `KeyboardInterrupt` ถูก raise กลาง task, `run_loop` จับแล้ว log `ได้รับ Ctrl+C — กำลังหยุด...`, main พิมพ์ `\nหยุดแล้ว` และ return 130 | `SetConsoleCtrlHandler` เรียก `bot.request_stop()` (`running=false`, `_stop_requested=true`); task จบที่จุดตรวจ stop ถัดไป (เหมือนปุ่มหยุด GUI) แล้ว CLI log `ได้รับ Ctrl+C — กำลังหยุด...`, พิมพ์ `\nหยุดแล้ว`, return 130 | C++ ไม่มี asynchronous exception; ต้องให้ `request_stop()` หยุดได้ภายใน ~0.1 วิเหมือน GUI | แตกต่างเล็กน้อย: อาจมี log `จบ task_quest (วนไป N รอบ)` ก่อนบรรทัด Ctrl+C; คำสั่ง device ที่บล็อกอยู่ (เช่น adb.exe) และ `time.sleep` ตรง ๆ จบไม่ทันทีเหมือน Python เช่นกัน |
+| 3 | ตัวเลขสุ่ม jitter (`tap_at`, quest click, `sleep_human`) | `random` module (global MT19937 seeded โดย OS) | `std::mt19937` seeded ด้วย `std::random_device` (หรือ seed ที่ส่งเข้า constructor สำหรับเทสต์) | SPEC §3.1 ระบุ mt19937; ช่วงค่า/การกระจายเหมือนกัน แต่ลำดับค่าที่ได้ไม่ตรงกันแบบ bit-for-bit | ตั้งใจ (ค่า jitter ±4/±3, ±6/±4 และ uniform range เดียวกัน) |
+| 4 | state.json ค่าผิดรูปแบบ (เช่น `current_index: null`) | `int(None)` raises `TypeError` (หลุดออกจาก main) | `json_to_int` throw `std::invalid_argument` (main จับเป็น `std::exception` → `❌ ...`, exit 1) | C++ exception model; state ที่ถูกต้องเหมือนกันทุกประการ | ขอบเขตข้อผิดพลาดเท่านั้น |
+| 5 | `_load_state()` / `_save_state()` | `bot.state.load_state()` / `update_state(**changes)` | `hail_hydra::load_state()` / `update_state(Json)` (atomic write + `updated_at` เหมือนกัน) | ใช้ core ที่เทสต์แล้ว | ตรงกัน |
+
+### Verification notes (Phase 3)
+
+- `RagnarokBot` ใช้ interface `IBotDevice` / `IBotVision` / `IBotOcr` (`src/bot/interfaces.h`); production ใช้ adapter ครอบ `MumuDevice` / `Vision` / `OcrEngine` ตัวจริง (default config = process ADB + PowerShell OCR + match_threads 1 + foreground_cache_ms 0)
+- handler ทั้งหมดถูกย้ายครบทุกตัวตามลำดับ `task_quest` ใน `SPEC.md` §3.4 และ burst order; เทสต์ replay/order ตรวจลำดับ query ของ handler รวมถึง priority death > interrupt ในลูปหลัก และ interrupt > death ใน burst
+- ค่าคงที่ทั้งหมด 155 ตัวจาก `automation.py` lines 24–324 อยู่ใน `src/bot/constants.h` ชื่อเดิมทุกตัว
+- `sleep_human`/`sleep_plain` มี hook สำหรับเทสต์ (`sleep_human_override`, `sleep_plain_override`) ค่าเริ่มต้นเป็น sleep จริงตามปกติ

@@ -6,6 +6,12 @@ add_executable(hail_hydra_tests
   test_adb_client.cpp
   test_cli.cpp
   test_ocr.cpp
+  test_automation_death_savepoint.cpp
+  test_automation_interrupt_prompt.cpp
+  test_automation_popup_repeat.cpp
+  test_automation_resist_soldier.cpp
+  test_automation_stop.cpp
+  test_automation_engine.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE
