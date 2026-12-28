@@ -45,7 +45,7 @@ if (-not $SkipBuild) {
 
 if (-not $SkipSync) {
     Write-Step 'Syncing assets into dist\...'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sync-assets.ps1') -Source $AssetSource
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sync-assets.ps1') -Source $AssetSource -ForceConfig
     if ($LASTEXITCODE -ne 0) { throw "sync-assets failed ($LASTEXITCODE)" }
 }
 

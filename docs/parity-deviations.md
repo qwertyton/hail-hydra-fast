@@ -127,3 +127,9 @@ GUI ถูกพอร์ตด้วย Dear ImGui + Win32 + Direct3D 11 ตา
 - `match_threads=1` legacy path ถูกเก็บไว้ตรง ๆ (ไม่เรียก `touch_frame`/cache/preload/pool) และ `IBotVision` default ยังวน `exists` + `find` ตามลำดับเหมือน Python
 - CLI parity: รัน `hail-hydra.exe find popup_close --source tests\fixtures\screenshots\evcap_5_08.png` ด้วย config legacy (`process`/`1`/`powershell`) และ optimized (`auto`/`0`/`auto`) ได้ผลเหมือนกันทุกตัวอักษร (`คะแนน 0.989 ที่ x=1160 y=190`, ดู `docs\phase6.md`)
 - `docs\phase6.md` บันทึก before/after, ผล bench (`docs\phase6-bench.json`), เปรียบเทียบ SPEC §7.2 และสิ่งที่ยังวัดไม่ได้ (ไม่มี MuMu/อุปกรณ์ต่อในรอบวัด: `shot`/`screenshot` live, full-cycle idle, GUI startup)
+
+### Verification notes (Phase 7 — packaging)
+
+- `scripts\package.ps1` เรียก `sync-assets.ps1 -ForceConfig` เพื่อให้ `dist\config.json` ในแพ็กเกจเป็นค่าเริ่มต้นล่าสุด (มีคีย์ `adb_transport/foreground_cache_ms/match_threads/ocr_backend` ครบ) ไม่ติด config ที่ผู้ใช้แก้ใน `dist\`
+- staging ประกอบเฉพาะไฟล์ที่อนุญาต (`hail-hydra.exe`, `hail-hydra-gui.exe`, `Run-Hail-Hydra.bat`, `README.md`, `config.json`, `accounts.example.*`, `bot\ocr.ps1`, `templates\`, `assets\`, `modes\harvest\config.json`, `modes\harvest\templates\`) และลบไฟล์รันไทม์/ข้อมูลส่วนตัวถ้าหลุดเข้ามา
+- ตรวจ zip `dist\hail-hydra-cpp-windows-x64.zip`: 393 ไฟล์ ~7.1 MB, ไม่มี `accounts.txt/accounts.json/state.json/logs/screenshots/status.json/worker.pid/stop.flag`; แตกไฟล์ในโฟลเดอร์ temp แล้ว `hail-hydra.exe --help`, `find --source`, `harvest-worker --dry-run` ทำงานได้ (exe เป็น static CRT + static OpenCV ไม่ต้องมี DLL เพิ่ม)

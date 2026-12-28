@@ -18,7 +18,7 @@ GUI (Dear ImGui + Win32 + D3D11), OCR และ Harvest mode
 | Phase 4 — harvest | เสร็จ (worker/IPC/logic/pick + tests) |
 | Phase 5 — GUI | เสร็จ (ImGui D3D11 5 แท็บ, preview, workers) |
 | Phase 6 — จูนความเร็ว | **เสร็จ** — auto socket ADB, batch matching + frame cache + preload, WinRT OCR default, foreground cache (พร้อมเปิด), `bench` + [`docs/phase6.md`](docs/phase6.md) |
-| Phase 7 — packaging | ยังไม่เริ่ม (มี `scripts\package.ps1` เตรียมไว้) |
+| Phase 7 — packaging | **เสร็จ** — `scripts\package.ps1` → `dist\hail-hydra-cpp-windows-x64.zip` (393 ไฟล์ ~7.1 MB, ตรวจไม่พบไฟล์ข้อมูลส่วนตัว/secrets, ทดสอบ unzip แล้วรันได้) |
 
 ### Phase 6 defaults / ผลลัพธ์สรุป
 
@@ -80,12 +80,24 @@ powershell -ExecutionPolicy Bypass -File scripts\sync-assets.ps1
 `dist\` และสร้าง `dist\config.json` จากค่าเริ่มต้น **ไม่คัดลอกข้อมูลส่วนตัว/รันไทม์**
 (`accounts.txt`, `accounts.json`, `state.json`, logs, screenshots, status/pid/flag)
 
+### 4. Package Release zip
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
+
+build Release → `sync-assets.ps1` (สร้าง `dist\config.json` ค่าเริ่มต้นใหม่พร้อมคีย์ปรับจูน) →
+ประกอบโฟลเดอร์สะอาด `dist\package\hail-hydra\` → `dist\hail-hydra-cpp-windows-x64.zip`
+(zip มีโฟลเดอร์ `hail-hydra\` อยู่ข้างใน แตกแล้วดับเบิลคลิก `Run-Hail-Hydra.bat`
+หรือรัน `hail-hydra-gui.exe` / `hail-hydra.exe`) — ไม่มี `accounts.txt`, `accounts.json`,
+`state.json`, `logs\`, `screenshots\`, `status.json`, `worker.pid`, `stop.flag` อยู่ในแพ็กเกจ
+
 ## โครงสร้าง repo
 
 ```
 CMakeLists.txt / CMakePresets.json / vcpkg.json
 cmake/                  helper: version, compiler flags, copy assets
-scripts/                bootstrap.ps1, build.ps1, sync-assets.ps1 (package.ps1 ใน Phase 7)
+scripts/                bootstrap.ps1, build.ps1, sync-assets.ps1, package.ps1
 src/core/               paths, config, state, accounts, logging, utf8/json, time
 src/device/             adb_client (socket), adb_process, mumu_device, foreground
 src/vision/             vision, template, match, matcher, annotate
@@ -95,7 +107,7 @@ src/harvest/            logic, settings, items, paths, ipc, worker, pick
 src/cli/                main_cli.cpp -> hail-hydra.exe
 src/gui/                main_gui.cpp -> hail-hydra-gui.exe
 tests/                  doctest + CTest
-docs/                   baseline.md, parity-deviations.md
+docs/                   baseline.md, phase6.md, phase6-bench.json, parity-deviations.md
 dist/                   (gitignored) ผล build + ข้อมูลรัน
 ```
 
