@@ -30,6 +30,7 @@ configure_file(
 function(hail_hydra_add_version_resource target internal_name description)
   set(HAIL_HYDRA_RC_NAME "${internal_name}")
   set(HAIL_HYDRA_RC_DESCRIPTION "${description}")
+  set(HAIL_HYDRA_RC_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon_hz.ico")
   set(rc_file "${HAIL_HYDRA_GENERATED_DIR}/version_${target}.rc")
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.rc.in" "${rc_file}" @ONLY)
   target_sources(${target} PRIVATE "${rc_file}")
