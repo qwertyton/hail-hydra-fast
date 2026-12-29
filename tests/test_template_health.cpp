@@ -43,6 +43,7 @@ TEST_CASE("template health: login/char/title templates match their real screens"
   const cv::Mat login = load_shot("tpl_health_login.png");          // 01 login popup
   const cv::Mat char_select = load_shot("tpl_health_char_select.png");  // 04 char select
   const cv::Mat title_account = load_shot("tpl_health_title_account.png");  // 03 title panel
+  const cv::Mat white_skip = load_shot("tpl_health_white_skip.png");  // snowy white cutscene
 
   const double login_score = best_score(vis, login, LOGIN_WINDOW_TEMPLATE);
   const double char_score = best_score(vis, char_select, CHAR_SELECT_TITLE_TEMPLATE);
@@ -62,6 +63,10 @@ TEST_CASE("template health: login/char/title templates match their real screens"
   CHECK(vis.find(title_account, TITLE_ACCOUNT_TEMPLATE, std::nullopt,
                  BotRegion{0, 0, title_account.cols, title_account.rows})
             .has_value());
+  // "แตะเพื่อข้าม" บนฉากหลังหิมะสีขาว (white_text) ต้องยังตรวจเจอ
+  CHECK(vis.find(white_skip, "tap_to_skip", std::nullopt,
+                 BotRegion{0, 0, white_skip.cols, white_skip.rows})
+            .has_value());
 }
 
 TEST_CASE("template health: templates do not false-positive on other screens") {
@@ -70,6 +75,7 @@ TEST_CASE("template health: templates do not false-positive on other screens") {
   const cv::Mat login = load_shot("tpl_health_login.png");
   const cv::Mat char_select = load_shot("tpl_health_char_select.png");
   const cv::Mat title_account = load_shot("tpl_health_title_account.png");
+  CHECK(best_score(vis, title_account, "tap_to_skip") < 0.55);
 
   const double login_on_char = best_score(vis, char_select, LOGIN_WINDOW_TEMPLATE);
   const double login_on_account = best_score(vis, title_account, LOGIN_WINDOW_TEMPLATE);
