@@ -128,7 +128,8 @@ Copy-IfExists 'modes\harvest\config.json'
 $forbidden = @(
     'accounts.txt', 'accounts.json', 'state.json',
     'logs', 'screenshots',
-    'modes\harvest\status.json', 'modes\harvest\worker.pid', 'modes\harvest\stop.flag'
+    'modes\harvest\status.json', 'modes\harvest\worker.pid', 'modes\harvest\stop.flag',
+    'modes\harvest\accounts.txt', 'modes\harvest\accounts.json', 'modes\harvest\state.json'
 )
 foreach ($f in $forbidden) {
     $p = Join-Path $AppDir $f

@@ -307,6 +307,15 @@ TEST_CASE("Accounts save validation and mask_secret") {
   CHECK(mask_secret("ทดสอบ") == "ท***บ");
 }
 
+TEST_CASE("resolve_accounts_path_in prefers txt then json inside a directory") {
+  testutil::TempDir tmp;
+  CHECK_THROWS_AS(resolve_accounts_path_in(tmp.path), std::runtime_error);
+  write_raw(tmp.path / "accounts.json", "{}");
+  CHECK(resolve_accounts_path_in(tmp.path).filename() == "accounts.json");
+  write_raw(tmp.path / "accounts.txt", "a,b\n");
+  CHECK(resolve_accounts_path_in(tmp.path).filename() == "accounts.txt");
+}
+
 TEST_CASE("resolve_accounts_path precedence") {
   testutil::TempDir tmp;
   set_app_root_for_tests(tmp.path);
@@ -399,6 +408,9 @@ TEST_CASE("state/config/accounts can live beside a Thai exe path") {
   CHECK(config_path() == root / "config.json");
   CHECK(state_path() == root / "state.json");
   CHECK(accounts_txt_path() == root / "accounts.txt");
+  CHECK(harvest_accounts_txt_path() == root / "modes" / "harvest" / "accounts.txt");
+  CHECK(harvest_accounts_json_path() == root / "modes" / "harvest" / "accounts.json");
+  CHECK(harvest_state_path() == root / "modes" / "harvest" / "state.json");
   Config c;
   c.instance = 4;
   c.save();

@@ -33,6 +33,10 @@ class HarvestController;
 
 enum class GuiStatus { Idle, Running, Stopping };
 
+// Quest and Harvest each own separate accounts and state files. Quest keeps
+// <root>/accounts.* + <root>/state.json; Harvest uses modes/harvest/*.
+enum class GuiMode { Quest, Harvest };
+
 struct GuiLogLine {
   LogTag tag = LogTag::Info;
   std::string text;
@@ -146,6 +150,12 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   void on_start(DialogHost& dialogs);
   void on_stop();
   bool confirm_close_accounts(DialogHost& dialogs);
+
+  // ---- mode isolation (Quest vs Harvest accounts/state) ----
+  GuiMode mode() const { return mode_; }
+  bool harvest_mode() const { return mode_ == GuiMode::Harvest; }
+  void set_mode(GuiMode mode, DialogHost& dialogs);
+  std::filesystem::path active_state_path() const;
 
   // ---- accounts ----
   const std::vector<Account>& accounts() const { return accounts_; }
@@ -266,6 +276,8 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   std::string run_mode_ = "continuous";
   std::string cycles_text_ = "1";
 
+  GuiMode mode_ = GuiMode::Quest;
+  std::filesystem::path active_accounts_txt_path() const;
   std::vector<Account> accounts_;
   std::filesystem::path accounts_path_;
   bool accounts_dirty_ = false;

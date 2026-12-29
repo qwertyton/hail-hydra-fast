@@ -18,6 +18,10 @@ struct Account {
 // path that was explicitly requested > accounts.txt > accounts.json
 std::filesystem::path resolve_accounts_path(const std::filesystem::path& path = {});
 
+// Same precedence but looking inside an explicit directory (e.g. Harvest's
+// modes/harvest folder) instead of the Quest application root.
+std::filesystem::path resolve_accounts_path_in(const std::filesystem::path& dir);
+
 std::vector<Account> load_accounts(const std::filesystem::path& path = {});
 
 // Atomic save; txt keeps leading '#' comment lines from the existing file.

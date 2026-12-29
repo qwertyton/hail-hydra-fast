@@ -1067,6 +1067,59 @@ TEST_CASE("GUI flow: cannot save empty accounts") {
   CHECK(f.dialogs.errors[0].message == "ต้องมีบัญชีอย่างน้อย 1 บัญชี");
 }
 
+TEST_CASE("GUI flow: Harvest accounts and state are isolated from Quest") {
+  FlowFixture f;
+  const fs::path quest_state = f.tmp.path / "state.json";
+  const fs::path harvest_dir = f.tmp.path / "modes" / "harvest";
+  write_text_file(quest_state,
+                  R"({"current_index":0,"current_id":"user1","done_ids":["user1"]})");
+  f.core->refresh_state_ui();
+  CHECK(f.core->done_ids().count("user1") == 1);
+  REQUIRE(f.core->accounts().size() == 2);
+
+  f.core->set_mode(GuiMode::Harvest, f.dialogs);
+  CHECK(f.core->harvest_mode());
+  CHECK(f.core->accounts().empty());
+  CHECK(f.core->accounts_path() == harvest_dir / "accounts.txt");
+  CHECK(f.core->done_ids().empty());
+  CHECK(fs::exists(quest_state));
+
+  f.core->add_account(Account{"harv", "harv", "passh", "harvest only"});
+  CHECK(f.core->on_account_save(f.dialogs));
+  CHECK(fs::exists(harvest_dir / "accounts.txt"));
+  CHECK_FALSE(fs::exists(harvest_dir / "state.json"));
+  CHECK(read_all(f.tmp.path / "accounts.txt").find("harv") == std::string::npos);
+
+  write_text_file(harvest_dir / "state.json",
+                  R"({"current_index":0,"current_id":"harv","done_ids":["harv"],"last_screen":"harvesting"})");
+  f.core->refresh_state_ui();
+  CHECK(f.core->done_ids().count("harv") == 1);
+  CHECK(f.core->state_current().find("harv") != std::string::npos);
+  CHECK(f.core->state_current().find("user1") == std::string::npos);
+
+  f.core->set_mode(GuiMode::Quest, f.dialogs);
+  CHECK_FALSE(f.core->harvest_mode());
+  CHECK(f.core->accounts().size() == 2);
+  CHECK(f.core->done_ids().count("user1") == 1);
+  CHECK(f.core->done_ids().count("harv") == 0);
+  CHECK(read_all(harvest_dir / "accounts.txt").find("harv") != std::string::npos);
+
+  // Reset state in Harvest mode only removes Harvest state, never Quest state.
+  f.core->set_mode(GuiMode::Harvest, f.dialogs);
+  f.core->on_tool_reset_state(f.dialogs);
+  REQUIRE(f.wait_until([&] { return !f.core->tool_busy(); }));
+  CHECK_FALSE(fs::exists(harvest_dir / "state.json"));
+  CHECK(fs::exists(quest_state));
+
+  // Switching accounts is a Quest-only tool; Harvest accounts must not start Quest.
+  f.core->set_switch_index(0);
+  const size_t before = f.bot->run_calls_snapshot().size();
+  f.core->on_tool_switch_account(f.dialogs);
+  CHECK(f.bot->run_calls_snapshot().size() == before);
+  REQUIRE_FALSE(f.dialogs.infos.empty());
+  CHECK(f.dialogs.infos.back().title == "โหมด Harvest");
+}
+
 TEST_CASE("GUI flow: tool reset state worker updates UI") {
   FlowFixture f;
   const fs::path state_file = f.tmp.path / "state.json";

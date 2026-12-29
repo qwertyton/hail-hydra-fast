@@ -66,7 +66,7 @@ GuiCore::GuiCore(DialogHost& dialogs, std::shared_ptr<BotRunBackend> bot_backend
     push_event(std::move(ev));
   });
 
-  accounts_path_ = accounts_txt_path();
+  accounts_path_ = active_accounts_txt_path();
   refresh_state_ui();
   load_accounts_from_disk(dialogs, true);
   fill_settings_fields(cfg);
@@ -302,6 +302,26 @@ void GuiCore::after_accounts_changed() {
   refresh_state_ui();
 }
 
+std::filesystem::path GuiCore::active_accounts_txt_path() const {
+  return mode_ == GuiMode::Harvest ? harvest_accounts_txt_path() : accounts_txt_path();
+}
+
+std::filesystem::path GuiCore::active_state_path() const {
+  return mode_ == GuiMode::Harvest ? harvest_state_path() : state_path();
+}
+
+void GuiCore::set_mode(GuiMode mode, DialogHost& dialogs) {
+  if (mode_ == mode) return;
+  mode_ = mode;
+  accounts_.clear();
+  accounts_dirty_ = false;
+  switch_index_ = -1;
+  accounts_path_ = active_accounts_txt_path();
+  load_accounts_from_disk(dialogs, true);
+  refresh_switch_combo();
+  refresh_state_ui();
+}
+
 bool GuiCore::can_edit_accounts(DialogHost& dialogs) {
   if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) {
     dialogs.info("บอทกำลังทำงาน", "หยุดบอทก่อนแก้ไขรายชื่อบัญชี");
@@ -313,9 +333,10 @@ bool GuiCore::can_edit_accounts(DialogHost& dialogs) {
 bool GuiCore::load_accounts_from_disk(DialogHost& dialogs, bool notify) {
   std::filesystem::path path;
   try {
-    path = resolve_accounts_path({});
+    path = mode_ == GuiMode::Harvest ? resolve_accounts_path_in(harvest_dir())
+                                     : resolve_accounts_path({});
   } catch (const std::exception&) {
-    accounts_path_ = accounts_txt_path();
+    accounts_path_ = active_accounts_txt_path();
     accounts_.clear();
     accounts_dirty_ = false;
     after_accounts_changed();
@@ -750,26 +771,29 @@ void GuiCore::on_tool_clean_screenshots(DialogHost& dialogs) {
 
 void GuiCore::on_tool_reset_state(DialogHost& dialogs) {
   if (!tools_available()) return;
+  const auto state_file = active_state_path();
+  const auto accounts_file = active_accounts_txt_path();
   if (!dialogs.ask_yes_no("ยืนยันการรีเซ็ตสถานะ",
-                          "รีเซ็ตสถานะบอท?\n"
-                          "ลบ state.json (บัญชีที่ทำเสร็จ/ความคืบหน้า) — บอทจะเริ่มจากบัญชีแรก "
-                          "(id 1) ใน accounts.txt ใหม่")) {
+                          "รีเซ็ตสถานะ " + std::string(mode_ == GuiMode::Harvest ? "Harvest" : "Quest") +
+                              "?\nลบ " + path_to_utf8(state_file.filename()) +
+                              " (บัญชีที่ทำเสร็จ/ความคืบหน้า) — จะเริ่มจากบัญชีแรก "
+                              "(id 1) ใน " + path_to_utf8(accounts_file.filename()) + " ใหม่")) {
     return;
   }
-  start_tool("รีเซ็ตสถานะ", [](Logger&) {
+  start_tool("รีเซ็ตสถานะ", [state_file, accounts_file](Logger&) {
     ToolOutcome out;
     out.ok = true;
-    const auto path = state_path();
+    const auto path = state_file;
     std::error_code ec;
     if (std::filesystem::exists(path, ec)) {
       std::error_code rm_ec;
       std::filesystem::remove(path, rm_ec);
       if (rm_ec) throw std::runtime_error(rm_ec.message());
       out.message = "ลบ state เดิมแล้ว (" + path_to_utf8(path) +
-                    ")\nบอทจะเริ่มจากบัญชีแรก (id 1) ใน accounts.txt";
+                    ")\nบอทจะเริ่มจากบัญชีแรก (id 1) ใน " + path_to_utf8(accounts_file.filename());
     } else {
-      out.message =
-          "ไม่มีไฟล์ state อยู่แล้ว — บอทจะเริ่มจากบัญชีแรก (id 1) ใน accounts.txt";
+      out.message = "ไม่มีไฟล์ state อยู่แล้ว — บอทจะเริ่มจากบัญชีแรก (id 1) ใน " +
+                    path_to_utf8(accounts_file.filename());
     }
     return out;
   });
@@ -777,6 +801,12 @@ void GuiCore::on_tool_reset_state(DialogHost& dialogs) {
 
 void GuiCore::on_tool_switch_account(DialogHost& dialogs) {
   if (!tools_available()) return;
+  if (mode_ != GuiMode::Quest) {
+    dialogs.info("โหมด Harvest",
+                 "การสลับบัญชีเป็นฟีเจอร์ของโหมด Quest\n"
+                 "โหมด Harvest แยกบัญชีและสถานะออกจาก Quest แล้ว");
+    return;
+  }
   const int idx = switch_index_;
   if (idx < 0 || idx >= static_cast<int>(accounts_.size())) {
     dialogs.info("เลือกบัญชี", "กรุณาเลือกบัญชีเป้าหมายก่อน");
@@ -811,7 +841,7 @@ void GuiCore::on_tool_switch_account(DialogHost& dialogs) {
 // ------------------------------------------------------------------ state summary
 
 void GuiCore::refresh_state_ui() {
-  const Json st = load_state();
+  const Json st = load_state(active_state_path());
   std::set<std::string> done;
   if (st.contains("done_ids") && st["done_ids"].is_array()) {
     for (const auto& item : st["done_ids"]) done.insert(py_str_json(item));

@@ -169,6 +169,9 @@ TEST_CASE("Update preservation rules") {
   CHECK(update_path_is_preserved(L"modes/harvest/status.json"));
   CHECK(update_path_is_preserved(L"modes/harvest/worker.pid"));
   CHECK(update_path_is_preserved(L"modes/harvest/stop.flag"));
+  CHECK(update_path_is_preserved(L"modes/harvest/accounts.txt"));
+  CHECK(update_path_is_preserved(L"modes\\harvest\\accounts.json"));
+  CHECK(update_path_is_preserved(L"modes/harvest/state.json"));
   CHECK_FALSE(update_path_is_preserved(L"hail-hydra-gui.exe"));
   CHECK_FALSE(update_path_is_preserved(L"templates\\popup_close.png"));
   CHECK_FALSE(update_path_is_preserved(L"config.json.bak"));
@@ -242,6 +245,8 @@ TEST_CASE("Updater helper snapshots and restores user accounts/state/config") {
   write_text(install / L"state.json", "{\"current_index\": 1}");
   write_text(install / L"config.json", "{\"user\": true}");
   write_text(install / L"modes" / L"harvest" / L"config.json", "{\"harvest\": true}");
+  write_text(install / L"modes" / L"harvest" / L"accounts.txt", "harv,pass\n");
+  write_text(install / L"modes" / L"harvest" / L"state.json", "{\"harvest_state\": true}");
 
   const std::vector<std::wstring> args = {
       L"--install-dir", quote(install),
@@ -257,6 +262,10 @@ TEST_CASE("Updater helper snapshots and restores user accounts/state/config") {
   CHECK(read_text(install / L"state.json") == "{\"current_index\": 1}");
   CHECK(read_text(install / L"config.json") == "{\"user\": true}");
   CHECK(read_text(install / L"modes" / L"harvest" / L"config.json") == "{\"harvest\": true}");
+  CHECK(read_text(install / L"modes" / L"harvest" / L"accounts.txt") == "harv,pass\n");
+  CHECK(read_text(install / L"modes" / L"harvest" / L"state.json") == "{\"harvest_state\": true}");
+  CHECK(fs::is_regular_file(backup / L"userdata" / L"modes" / L"harvest" / L"accounts.txt"));
+  CHECK(fs::is_regular_file(backup / L"userdata" / L"modes" / L"harvest" / L"state.json"));
   CHECK(fs::is_regular_file(backup / L"userdata" / L"accounts.txt"));
   CHECK(fs::is_regular_file(backup / L"userdata" / L"state.json"));
   CHECK(fs::is_regular_file(backup / L"userdata" / L"config.json"));

@@ -9,6 +9,9 @@ accounts.json
 state.json
 *.user
 modes/harvest/status.json
+modes/harvest/accounts.txt
+modes/harvest/accounts.json
+modes/harvest/state.json
 *.pid
 *.flag
 .vs/

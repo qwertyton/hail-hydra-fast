@@ -195,6 +195,9 @@ std::vector<fs::path> collect_user_data_files(const fs::path& install_dir) {
       L"modes\\harvest\\status.json",
       L"modes\\harvest\\worker.pid",
       L"modes\\harvest\\stop.flag",
+      L"modes\\harvest\\accounts.txt",
+      L"modes\\harvest\\accounts.json",
+      L"modes\\harvest\\state.json",
   };
   std::vector<fs::path> out;
   for (const wchar_t* p : kPaths) {

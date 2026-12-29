@@ -50,6 +50,9 @@ std::filesystem::path harvest_config_path() { return harvest_dir() / L"config.js
 std::filesystem::path harvest_status_path() { return harvest_dir() / L"status.json"; }
 std::filesystem::path harvest_stop_flag_path() { return harvest_dir() / L"stop.flag"; }
 std::filesystem::path harvest_pid_path() { return harvest_dir() / L"worker.pid"; }
+std::filesystem::path harvest_accounts_txt_path() { return harvest_dir() / L"accounts.txt"; }
+std::filesystem::path harvest_accounts_json_path() { return harvest_dir() / L"accounts.json"; }
+std::filesystem::path harvest_state_path() { return harvest_dir() / L"state.json"; }
 
 std::filesystem::path resolve_under_root(const std::filesystem::path& value) {
   if (value.is_absolute()) return value;

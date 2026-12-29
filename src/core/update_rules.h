@@ -36,6 +36,9 @@ inline bool update_path_is_preserved(std::wstring_view relative_path) {
       L"modes/harvest/status.json",
       L"modes/harvest/worker.pid",
       L"modes/harvest/stop.flag",
+      L"modes/harvest/accounts.txt",
+      L"modes/harvest/accounts.json",
+      L"modes/harvest/state.json",
   };
   for (const auto exact : kExact) {
     if (normalized == exact) return true;

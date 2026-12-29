@@ -181,6 +181,16 @@ std::vector<Account> load_json(const std::filesystem::path& p) {
 
 }  // namespace
 
+std::filesystem::path resolve_accounts_path_in(const std::filesystem::path& dir) {
+  std::error_code ec;
+  const auto txt = dir / L"accounts.txt";
+  if (std::filesystem::exists(txt, ec)) return txt;
+  const auto json = dir / L"accounts.json";
+  if (std::filesystem::exists(json, ec)) return json;
+  throw std::runtime_error("ไม่พบไฟล์บัญชี accounts.txt หรือ accounts.json — "
+                           "สร้าง accounts.txt แล้วใส่บรรทัดรูปแบบ id,pass");
+}
+
 std::filesystem::path resolve_accounts_path(const std::filesystem::path& path) {
   if (!path.empty()) return path;
   std::error_code ec;

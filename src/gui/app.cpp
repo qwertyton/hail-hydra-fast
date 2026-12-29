@@ -170,11 +170,15 @@ void GuiApp::frame() {
   const int pending = core_->pending_tab();
   if (pending >= 0) {
     if (pending == 0) {
+      core_->set_mode(GuiMode::Quest, dialogs_);
       active_mode_ = 0;
       quest_sub_ = 0;
+      selected_account_ = -1;
     } else if (pending == 1) {
+      core_->set_mode(GuiMode::Harvest, dialogs_);
       active_mode_ = 1;
       harvest_sub_ = 0;
+      selected_account_ = -1;
     } else if (pending == 2) {
       set_current_sub(1);  // Accounts (in the active mode)
     } else if (pending == 3) {
@@ -439,14 +443,17 @@ void GuiApp::set_current_sub(int sub) {
 
 void GuiApp::switch_mode(int mode) {
   if (mode == active_mode_) return;
-  if (current_sub() == 1 && core_->accounts_dirty()) {
+  if (core_->accounts_dirty()) {
     if (!dialogs_.ask_yes_no(
             "บัญชียังไม่บันทึก",
-            "มีการแก้ไขรายชื่อบัญชีที่ยังไม่บันทึก — ต้องการออกจากแท็บ 'บัญชี' หรือไม่?")) {
+            "มีการแก้ไขรายชื่อบัญชีที่ยังไม่บันทึก — ต้องการสลับโหมดหรือไม่?\n"
+            "การแก้ไขที่ยังไม่บันทึกจะถูกทิ้ง และ Quest/Harvest แยกไฟล์บัญชีกับสถานะจากกัน")) {
       return;
     }
   }
+  core_->set_mode(mode == 1 ? GuiMode::Harvest : GuiMode::Quest, dialogs_);
   active_mode_ = mode;
+  selected_account_ = -1;
 }
 
 void GuiApp::switch_sub_tab(int sub) {
