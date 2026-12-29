@@ -450,6 +450,8 @@ bool RagnarokBot::start_account_switch(std::optional<int> target_index,
   const Account acc = accounts[static_cast<size_t>(*target)];
   _login_target = acc;
   _switch_phase = "goto_login";
+  _login_submit_guard_until = 0.0;
+  _login_submit_attempts = 0;
   _title_wait = 0;
   _class_check_stage.reset();
   _class_check_waits = 0;
@@ -525,6 +527,9 @@ void RagnarokBot::_do_login_inputs(const cv::Mat& screen) {
   tap_at(submit_pt[0], submit_pt[1], "ปุ่มล็อกอิน");
   sleep_human(1.2, 2.0);
   _switch_phase = "after_login";
+  _login_submit_attempts += 1;
+  // รอให้เกมประมวลผลล็อกอินจริงก่อน (เครื่องช้าอาจใช้หลายวินาที) ห้ามกรอกซ้ำระหว่างรอ
+  _login_submit_guard_until = now_sec() + 12.0;
   invalidate_foreground_cache();
   _save_state(Json::object({{"switch_phase", "after_login"}, {"last_screen", "login_submitted"}}));
   log_info(
@@ -537,6 +542,8 @@ void RagnarokBot::_finish_account_switch() {
   log_info(fmt("สลับบัญชีสำเร็จ: เข้าเกมด้วยบัญชี '%s'", label.c_str()));
   _switch_phase.reset();
   _login_target.reset();
+  _login_submit_guard_until = 0.0;
+  _login_submit_attempts = 0;
   _title_wait = 0;
   _class_check_stage.reset();
   _class_check_waits = 0;
@@ -850,10 +857,19 @@ bool RagnarokBot::handle_login_flow(const cv::Mat& screen) {
   }
   // 1) หน้าล็อกอิน (ตรวจจาก template หรือโครงสร้างช่องกรอก/ปุ่มล็อกอินบนภาพ)
   const bool login_by_template = _find(screen, LOGIN_WINDOW_TEMPLATE).has_value();
-  const auto login_layout = login_by_template ? std::nullopt : detect_login_layout(screen);
+  const auto login_layout = detect_login_layout(screen);
   if (login_by_template || login_layout.has_value()) {
     if (_switch_phase.has_value() &&
         (*_switch_phase == "goto_login" || *_switch_phase == "after_login")) {
+      if (*_switch_phase == "after_login" && now_sec() < _login_submit_guard_until) {
+        // ส่งข้อมูลล็อกอินไปแล้ว กำลังรอเกมตอบกลับ — อย่าเคลียร์ช่อง/กดซ้ำระหว่างนี้
+        sleep_plain(0.3);
+        return true;
+      }
+      if (*_switch_phase == "after_login" && _login_submit_attempts > 0) {
+        log_warning(fmt("หน้าล็อกอินยังไม่เปลี่ยนหลังส่งข้อมูลไปแล้ว (ครั้งที่ %d) -> กรอกและกดล็อกอินใหม่",
+                        _login_submit_attempts));
+      }
       _do_login_inputs(screen);
     } else {
       log_info("เจอหน้าล็อกอินแต่ไม่ได้อยู่ในโหมดสลับบัญชี -> ปิดหน้าต่าง");

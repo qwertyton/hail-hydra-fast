@@ -96,6 +96,8 @@ class RagnarokBot {
   bool _class2_done_pending = false;
   std::optional<std::string> _switch_phase;
   std::optional<Account> _login_target;
+  double _login_submit_guard_until = 0.0;
+  int _login_submit_attempts = 0;
   int _title_wait = 0;
   double _restart_guard_until = 0.0;
   double _server_select_guard_until = 0.0;

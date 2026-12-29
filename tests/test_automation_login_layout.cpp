@@ -7,6 +7,7 @@
 #include "bot/engine.h"
 #include "core/config.h"
 #include "core/logging.h"
+#include "core/time_util.h"
 #include "fake_bot.h"
 
 #include <opencv2/imgproc.hpp>
@@ -70,6 +71,12 @@ TEST_CASE("login layout: detects fields/button without login_window_title templa
   CHECK(std::abs(f.device.taps[2].first - 610) <= 6);
   CHECK(std::abs(f.device.taps[2].second - 611) <= 6);
   CHECK(f.device.input_texts == std::vector<std::string>{"tester", "secret"});
+
+  // ระหว่างรอเกมประมวลผลล็อกอิน ต้องไม่เคลียร์ช่อง/กดล็อกอินซ้ำ
+  f.bot->_login_submit_guard_until = now_sec() + 12.0;
+  REQUIRE(f.bot->handle_login_flow(screen));
+  CHECK(f.device.taps.size() == 3);
+  CHECK(f.device.input_texts.size() == 2);
 }
 
 TEST_CASE("login layout: works with a different scaled/shifted dialog") {
