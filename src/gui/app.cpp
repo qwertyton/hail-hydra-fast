@@ -157,7 +157,19 @@ void GuiApp::frame() {
   core_->harvest().poll();
   const int pending = core_->pending_tab();
   if (pending >= 0) {
-    active_tab_ = pending;
+    if (pending == 0) {
+      active_mode_ = 0;
+      quest_sub_ = 0;
+    } else if (pending == 1) {
+      active_mode_ = 1;
+      harvest_sub_ = 0;
+    } else if (pending == 2) {
+      set_current_sub(1);  // Accounts (in the active mode)
+    } else if (pending == 3) {
+      set_current_sub(2);  // Settings
+    } else if (pending == 4) {
+      set_current_sub(3);  // Tools
+    }
     core_->clear_pending_tab();
   }
   if (!second_titlebar_done_ && now_sec() - start_time_ >= 0.4) {
@@ -320,30 +332,71 @@ void GuiApp::draw_header() {
               badge.label.c_str());
 }
 
-void GuiApp::switch_tab(int tab) {
-  if (active_tab_ == 2 && tab != 2 && core_->accounts_dirty()) {
+int GuiApp::current_sub() const { return active_mode_ == 0 ? quest_sub_ : harvest_sub_; }
+
+void GuiApp::set_current_sub(int sub) {
+  if (active_mode_ == 0) {
+    quest_sub_ = sub;
+  } else {
+    harvest_sub_ = sub;
+  }
+}
+
+void GuiApp::switch_mode(int mode) {
+  if (mode == active_mode_) return;
+  if (current_sub() == 1 && core_->accounts_dirty()) {
     if (!dialogs_.ask_yes_no(
             "บัญชียังไม่บันทึก",
             "มีการแก้ไขรายชื่อบัญชีที่ยังไม่บันทึก — ต้องการออกจากแท็บ 'บัญชี' หรือไม่?")) {
       return;
     }
   }
-  active_tab_ = tab;
+  active_mode_ = mode;
+}
+
+void GuiApp::switch_sub_tab(int sub) {
+  if (current_sub() == 1 && sub != 1 && core_->accounts_dirty()) {
+    if (!dialogs_.ask_yes_no(
+            "บัญชียังไม่บันทึก",
+            "มีการแก้ไขรายชื่อบัญชีที่ยังไม่บันทึก — ต้องการออกจากแท็บ 'บัญชี' หรือไม่?")) {
+      return;
+    }
+  }
+  set_current_sub(sub);
 }
 
 void GuiApp::draw_tab_bar() {
-  static const char* kTabs[] = {"Quest", "Harvest", "บัญชี", "ตั้งค่า", "เครื่องมือ"};
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16.0f, 7.0f));
+  static const char* kModes[] = {"Quest", "Harvest"};
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(22.0f, 8.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < 2; ++i) {
     if (i > 0) ImGui::SameLine();
-    const bool active = active_tab_ == i;
+    const bool active = active_mode_ == i;
     ImGui::PushStyleColor(ImGuiCol_Button, ui::vec4(active ? ui::kTabSelected : ui::kSurface));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
                           ui::vec4(active ? ui::kTabSelected : ui::kTabHovered));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::vec4(ui::kTabSelected));
     ImGui::PushStyleColor(ImGuiCol_Text, ui::vec4(active ? ui::kText : ui::kTextDim));
-    if (ImGui::Button(kTabs[i]) && i != active_tab_) switch_tab(i);
+    if (ImGui::Button(kModes[i]) && i != active_mode_) switch_mode(i);
+    ImGui::PopStyleColor(4);
+  }
+  ImGui::PopStyleVar(2);
+}
+
+void GuiApp::draw_sub_tab_bar() {
+  const char* labels[4] = {active_mode_ == 0 ? "Quest" : "Harvest", "บัญชี", "ตั้งค่า", "เครื่องมือ"};
+  const int sub = current_sub();
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f, 5.0f));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
+  for (int i = 0; i < 4; ++i) {
+    if (i > 0) ImGui::SameLine();
+    const bool active = sub == i;
+    ImGui::PushStyleColor(ImGuiCol_Button, ui::vec4(active ? ui::kTabSelected : ui::kSurface));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                          ui::vec4(active ? ui::kTabSelected : ui::kTabHovered));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui::vec4(ui::kTabSelected));
+    ImGui::PushStyleColor(ImGuiCol_Text, ui::vec4(active ? ui::kText : ui::kTextDim));
+    if (ImGui::Button(labels[i]) && i != sub) switch_sub_tab(i);
     ImGui::PopStyleColor(4);
   }
   ImGui::PopStyleVar(2);
@@ -389,33 +442,31 @@ void GuiApp::draw_root() {
   ImGui::Spacing();
   draw_tab_bar();
   ImGui::Spacing();
+  draw_sub_tab_bar();
+  ImGui::Spacing();
   const float avail_h = ImGui::GetContentRegionAvail().y;
   const float spacing = ImGui::GetStyle().ItemSpacing.y;
-  const float log_h = active_tab_ == 1 ? 88.0f
-                                       : std::clamp(avail_h * 0.22f, 130.0f, 170.0f);
+  const int sub = current_sub();
+  const bool harvest_main = active_mode_ == 1 && sub == 0;
+  const float log_h = harvest_main ? 88.0f
+                                   : std::clamp(avail_h * 0.22f, 130.0f, 170.0f);
   const float content_h = std::max(120.0f, avail_h - log_h - spacing * 2.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
   ImGui::BeginChild("tab_content", ImVec2(0.0f, content_h), ImGuiChildFlags_None,
                     ImGuiWindowFlags_None);
   ImGui::PopStyleVar();
-  switch (active_tab_) {
-    case 0:
+  if (sub == 0) {
+    if (active_mode_ == 0) {
       draw_home();
-      break;
-    case 1:
+    } else {
       draw_harvest();
-      break;
-    case 2:
-      draw_accounts();
-      break;
-    case 3:
-      draw_settings();
-      break;
-    case 4:
-      draw_tools();
-      break;
-    default:
-      break;
+    }
+  } else if (sub == 1) {
+    draw_accounts();
+  } else if (sub == 2) {
+    draw_settings();
+  } else if (sub == 3) {
+    draw_tools();
   }
   ImGui::EndChild();
   ImGui::Spacing();

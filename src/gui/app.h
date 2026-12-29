@@ -49,12 +49,16 @@ class GuiApp {
   // close flow
   void process_close();
   void finalize_shutdown();
-  void switch_tab(int tab);
+  void switch_mode(int mode);
+  void switch_sub_tab(int sub);
+  int current_sub() const;
+  void set_current_sub(int sub);
 
   // main layout
   void draw_root();
   void draw_header();
   void draw_tab_bar();
+  void draw_sub_tab_bar();
   void draw_log_strip(float height);
 
   // tabs
@@ -87,7 +91,9 @@ class GuiApp {
   std::shared_ptr<GuiCore> core_;
   std::string font_warning_;
 
-  int active_tab_ = 0;
+  int active_mode_ = 0;  // 0 = Quest, 1 = Harvest
+  int quest_sub_ = 0;    // 0 = Quest, 1 = Accounts, 2 = Settings, 3 = Tools
+  int harvest_sub_ = 0;  // 0 = Harvest, 1 = Accounts, 2 = Settings, 3 = Tools
   LogView main_log_view_;
   LogView harvest_log_view_;
 
