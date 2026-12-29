@@ -96,6 +96,26 @@ $total += Copy-One 'README.md' 'README.md'
 $total += Copy-One 'Run-Hail-Hydra.bat' 'Run-Hail-Hydra.bat'
 Write-Step "single files copied"
 
+# Project-local template overrides (versioned here so release packages keep
+# fixed crops/thresholds even when the reference project has older templates).
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$overrideRoot = Join-Path $repoRoot 'resources\templates'
+if (Test-Path -LiteralPath $overrideRoot -PathType Container) {
+    $overrideCount = 0
+    Get-ChildItem -LiteralPath $overrideRoot -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($overrideRoot.Length).TrimStart('\', '/')
+        $target = Join-Path $Dest (Join-Path 'templates' $rel)
+        $parent = Split-Path -Parent $target
+        if (-not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Force -Path $parent | Out-Null
+        }
+        Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+        $overrideCount++
+        $total++
+    }
+    Write-Step "template overrides applied ($overrideCount files)"
+}
+
 # dist\config.json is generated from canonical defaults, never copied from the
 # reference project (the live config.json may contain personal settings).
 $configPath = Join-Path $Dest 'config.json'

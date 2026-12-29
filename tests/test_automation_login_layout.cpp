@@ -97,6 +97,20 @@ TEST_CASE("login layout: works with a different scaled/shifted dialog") {
   CHECK(std::abs(f.device.taps[2].second - 678) <= 6);
 }
 
+TEST_CASE("login layout: char select can be detected from continue button fallback") {
+  LoginFixture f;
+  f.vision.matches[CHAR_CONTINUE_TEMPLATE] =
+      Match{CHAR_CONTINUE_TEMPLATE, 0.92, 1268, 766, 288, 86};
+  f.make();
+  f.bot->_switch_phase = "after_login";
+  const cv::Mat screen = cv::Mat::zeros(900, 1600, CV_8UC3);
+
+  REQUIRE(f.bot->handle_login_flow(screen));
+  REQUIRE(f.device.taps.size() == 1);
+  CHECK(std::abs(f.device.taps[0].first - 1412) <= 4);
+  CHECK(std::abs(f.device.taps[0].second - 809) <= 3);
+}
+
 TEST_CASE("login layout: falls back to 1600x900 points when template-only screen") {
   LoginFixture f;
   f.vision.matches[LOGIN_WINDOW_TEMPLATE] =

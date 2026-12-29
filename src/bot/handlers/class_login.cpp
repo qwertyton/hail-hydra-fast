@@ -894,12 +894,12 @@ bool RagnarokBot::handle_login_flow(const cv::Mat& screen) {
     }
     return true;
   }
-  // 3) หน้าเลือกตัวละคร
-  if (_find(screen, CHAR_SELECT_TITLE_TEMPLATE).has_value()) {
-    auto cont = _find(screen, CHAR_CONTINUE_TEMPLATE);
-    if (cont) {
+  // 3) หน้าเลือกตัวละคร (ถ้าหัวข้อพลาดให้ใช้ปุ่ม 'ผจญภัยต่อ' เป็น fallback)
+  const auto char_cont = _find(screen, CHAR_CONTINUE_TEMPLATE);
+  if (_find(screen, CHAR_SELECT_TITLE_TEMPLATE).has_value() || char_cont.has_value()) {
+    if (char_cont) {
       log_info("หน้าเลือกตัวละคร -> กด 'ผจญภัยต่อ'");
-      tap(*cont);
+      tap(*char_cont);
       sleep_human(1.5, 2.5);
       if (_switch_phase.has_value() && *_switch_phase == "after_login") {
         _finish_account_switch();

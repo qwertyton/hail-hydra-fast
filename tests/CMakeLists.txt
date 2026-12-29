@@ -13,6 +13,7 @@
   test_automation_stop.cpp
   test_automation_quest_tracking.cpp
   test_automation_login_layout.cpp
+  test_template_health.cpp
   test_automation_engine.cpp
   test_harvest_ipc.cpp
   test_harvest_mode.cpp
