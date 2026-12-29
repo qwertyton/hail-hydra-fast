@@ -251,7 +251,7 @@ class RagnarokBot {
   bool start_account_switch(std::optional<int> target_index = std::nullopt,
                             const std::string& reason = "class2_done");
   bool handle_login_flow(const cv::Mat& screen);
-  void _do_login_inputs();
+  void _do_login_inputs(const cv::Mat& screen = cv::Mat());
   void _finish_account_switch();
   void _restart_game();
   std::string _target_server_name();

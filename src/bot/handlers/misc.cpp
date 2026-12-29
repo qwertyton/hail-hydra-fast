@@ -61,7 +61,9 @@ std::optional<std::pair<int, int>> RagnarokBot::_find_skill_confirm_color(const 
 bool RagnarokBot::handle_skill_menu(const cv::Mat& screen) {
   // จัดการเมนูสกิลตอนเควสบังคับอัปเกรดสกิล: กด + เพิ่มเลเวล -> กด ✓ ยืนยัน -> ทำซ้ำจนแต้มหมด -> ปิดเมนู
   if (!vision->exists(SKILL_MENU_TEMPLATE)) return false;
-  if (!vision->find(screen, SKILL_MENU_TEMPLATE).has_value()) return false;
+  // หน้าเควสใช้ไอคอนหัวมุมซ้ายบนคล้ายกัน (match ~0.88) — ต้องกันไม่ให้สกิลเมนู handler
+  // ไปคิดว่าหน้าเควสคือเมนูสกิลแล้วกดลูกศรปิดหน้าเควสทิ้ง
+  if (!vision->find(screen, SKILL_MENU_TEMPLATE, 0.93).has_value()) return false;
   if (vision->exists(SKILL_CONFIRM_TEMPLATE)) {
     auto m = vision->find(screen, SKILL_CONFIRM_TEMPLATE);
     if (m) {

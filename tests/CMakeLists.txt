@@ -1,4 +1,4 @@
-add_executable(hail_hydra_tests
+﻿add_executable(hail_hydra_tests
   main.cpp
   smoke_test.cpp
   test_core.cpp
@@ -11,6 +11,8 @@ add_executable(hail_hydra_tests
   test_automation_popup_repeat.cpp
   test_automation_resist_soldier.cpp
   test_automation_stop.cpp
+  test_automation_quest_tracking.cpp
+  test_automation_login_layout.cpp
   test_automation_engine.cpp
   test_harvest_ipc.cpp
   test_harvest_mode.cpp
@@ -50,3 +52,5 @@ add_dependencies(hail_hydra_tests fake_adb)
 target_compile_definitions(hail_hydra_tests PRIVATE
   HAIL_HYDRA_FAKE_ADB_PATH="$<TARGET_FILE:fake_adb>"
 )
+
+

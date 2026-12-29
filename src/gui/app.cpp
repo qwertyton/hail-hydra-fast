@@ -367,6 +367,7 @@ void GuiApp::switch_sub_tab(int sub) {
 
 void GuiApp::draw_tab_bar() {
   static const char* kModes[] = {"Quest", "Harvest"};
+  ImGui::PushID("mode_tabs");
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(22.0f, 8.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
   for (int i = 0; i < 2; ++i) {
@@ -381,11 +382,13 @@ void GuiApp::draw_tab_bar() {
     ImGui::PopStyleColor(4);
   }
   ImGui::PopStyleVar(2);
+  ImGui::PopID();
 }
 
 void GuiApp::draw_sub_tab_bar() {
   const char* labels[4] = {active_mode_ == 0 ? "Quest" : "Harvest", "บัญชี", "ตั้งค่า", "เครื่องมือ"};
   const int sub = current_sub();
+  ImGui::PushID("sub_tabs");
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14.0f, 5.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
   for (int i = 0; i < 4; ++i) {
@@ -400,6 +403,7 @@ void GuiApp::draw_sub_tab_bar() {
     ImGui::PopStyleColor(4);
   }
   ImGui::PopStyleVar(2);
+  ImGui::PopID();
 }
 
 void GuiApp::draw_log_strip(float height) {

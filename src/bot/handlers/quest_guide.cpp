@@ -236,7 +236,7 @@ std::optional<Match> RagnarokBot::_find_green_label(const cv::Mat& screen, const
 }
 
 bool RagnarokBot::handle_quest_guide_tracking(const cv::Mat& screen) {
-  // หน้าเควส: ปิดการติดตามเควสแนวทางเล่น/ไกด์
+  // หน้าเควส: ปิดการติดตามเควสแนวทางเล่น/ไกด์ (แท็บการเดินทางปิดเฉพาะแถว "ทางการเล่น")
   if (!_find(screen, QUEST_PAGE_TITLE_TEMPLATE)) {
     _quest_travel_checked = false;
     _quest_guide_checked = false;
@@ -281,7 +281,11 @@ bool RagnarokBot::handle_quest_guide_tracking(const cv::Mat& screen) {
   const int h = screen.rows;
   const int w = screen.cols;
   const bool travel_active = _find(screen, QUEST_TRAVEL_TAB_ACTIVE_TEMPLATE).has_value();
-  const bool guide_active = _find(screen, QUEST_GUIDE_TAB_ACTIVE_TEMPLATE).has_value();
+  // สแตมป์ quest_guide_tab_active.json ตั้ง 0.92 แต่ภาพจริงแท็บไกด์ตอน aktif ได้ ~0.91
+  // (ตอนไม่ aktif ราว 0.86) -> ใช้ 0.88 เพื่อไม่ให้พลาดแท็บไกด์และไม่ไปโดนแท็บอื่น
+  const bool guide_active =
+      vision->exists(QUEST_GUIDE_TAB_ACTIVE_TEMPLATE) &&
+      vision->find(screen, QUEST_GUIDE_TAB_ACTIVE_TEMPLATE, 0.88).has_value();
   if (!travel_active && !guide_active) {
     // อยู่แท็บอื่น/กำลังเปลี่ยนแท็บ -> ไปแท็บการเดินทางก่อน (จำกัดจำนวนครั้งกันวน)
     if (_quest_tab_switch_attempts >= 3) return false;
@@ -340,7 +344,8 @@ bool RagnarokBot::handle_quest_guide_tracking(const cv::Mat& screen) {
   }
   if (travel_active) {
     auto label = _find(screen, QUEST_HOWTO_LABEL_TEMPLATE);
-    // (แท็บการเดินทาง) ไม่เลื่อนหา: ปิดเฉพาะแถว "แนวทางการเล่น" ที่มองเห็น
+    // (แท็บการเดินทาง) ไม่เลื่อนหา: ปิดเฉพาะแถว "ทางการเล่น" ที่มองเห็น
+    // ไม่แตะเควสอื่นในแท็บการเดินทาง เช่น [Class]... หรือ "เดินทาง]..."
     if (label) {
       const int x1 = std::max(0, label->x + label->w - 12);
       const int y1 = std::max(0, label->y - 24);
@@ -353,7 +358,7 @@ bool RagnarokBot::handle_quest_guide_tracking(const cv::Mat& screen) {
       }
       if (!row_eyes.empty()) {
         log_info(
-            "เจอเควส 'แนวทางการเล่น' ที่ยังเปิดติดตาม (ตาเขียว) -> เลือกแถวเพื่อปิดที่แผงรายละเอียด");
+            "เจอเควส 'ทางการเล่น' ที่ยังเปิดติดตาม (ตาเขียว) -> เลือกแถวเพื่อปิดที่แผงรายละเอียด");
         tap(*label);
         _quest_pending_detail = true;
         _quest_guard_until = now_sec() + 1.0;

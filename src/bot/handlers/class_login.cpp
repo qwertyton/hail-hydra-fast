@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,177 @@ using bot_detail::json_truthy_str_or_empty;
 using bot_detail::strip_ws;
 
 namespace {
+
+struct LoginLayout {
+  cv::Point user;
+  cv::Point pass;
+  cv::Point submit;
+  cv::Point close;
+};
+
+// หาตำแหน่งช่องบัญชี/รหัสผ่าน/ปุ่มล็อกอิน/ปุ่ม X จากภาพหน้า login โดยตรง
+// (รองรับเครื่องที่ scale/ตำแหน่งหน้าต่าง login ไม่เท่ากัน — ไม่ยึดพิกัด 1600x900 คงที่)
+std::optional<LoginLayout> detect_login_layout(const cv::Mat& screen) {
+  if (screen.empty() || screen.cols < 200 || screen.rows < 120) return std::nullopt;
+  cv::Mat bgr;
+  if (screen.channels() == 3) {
+    bgr = screen;
+  } else if (screen.channels() == 4) {
+    cv::cvtColor(screen, bgr, cv::COLOR_BGRA2BGR);
+  } else if (screen.channels() == 1) {
+    cv::cvtColor(screen, bgr, cv::COLOR_GRAY2BGR);
+  } else {
+    return std::nullopt;
+  }
+
+  // ย่อภาพเพื่อให้ตรวจจับเร็วและไม่ผูกกับความละเอียดหน้าจอ
+  const double target_w = 480.0;
+  const double s = std::min(1.0, target_w / static_cast<double>(bgr.cols));
+  cv::Mat small;
+  cv::resize(bgr, small, cv::Size(), s, s, cv::INTER_AREA);
+  const int W = small.cols;
+  const int H = small.rows;
+  const double total = static_cast<double>(W) * static_cast<double>(H);
+
+  struct Blob {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    int area = 0;
+    double cx = 0.0;
+    double cy = 0.0;
+  };
+
+  auto components = [&](const cv::Mat& mask) {
+    cv::Mat labels;
+    cv::Mat stats;
+    cv::Mat cent;
+    const int n = cv::connectedComponentsWithStats(mask, labels, stats, cent, 8, CV_32S);
+    std::vector<Blob> out;
+    for (int i = 1; i < n; ++i) {
+      Blob b;
+      b.x = stats.at<int>(i, cv::CC_STAT_LEFT);
+      b.y = stats.at<int>(i, cv::CC_STAT_TOP);
+      b.w = stats.at<int>(i, cv::CC_STAT_WIDTH);
+      b.h = stats.at<int>(i, cv::CC_STAT_HEIGHT);
+      b.area = stats.at<int>(i, cv::CC_STAT_AREA);
+      b.cx = cent.at<double>(i, 0);
+      b.cy = cent.at<double>(i, 1);
+      out.push_back(b);
+    }
+    return out;
+  };
+
+  // ช่องกรอก 2 ช่องเป็นสี่เหลี่ยมสีขาวขนาดใหญ่ เรียงซ้อนกันแนวตั้ง
+  cv::Mat white_mask;
+  cv::inRange(small, cv::Scalar(246, 246, 246), cv::Scalar(255, 255, 255), white_mask);
+  std::vector<Blob> whites;
+  for (const auto& b : components(white_mask)) {
+    if (b.area < total * 0.010) continue;
+    if (b.w < static_cast<int>(W * 0.16) || b.h < static_cast<int>(H * 0.03)) continue;
+    if (static_cast<double>(b.w) / std::max(1, b.h) < 3.0) continue;
+    whites.push_back(b);
+  }
+  const Blob* user_b = nullptr;
+  const Blob* pass_b = nullptr;
+  double best_pair = 0.0;
+  for (size_t i = 0; i < whites.size(); ++i) {
+    for (size_t j = i + 1; j < whites.size(); ++j) {
+      const Blob& a = whites[i];
+      const Blob& b = whites[j];
+      if (std::abs(a.cx - b.cx) > W * 0.06) continue;
+      if (a.cx > W * 0.62) continue;
+      const double wr = static_cast<double>(a.w) / std::max(1, b.w);
+      if (wr < 0.72 || wr > 1.38) continue;
+      if (std::abs(a.cy - b.cy) < std::max(a.h, b.h) * 1.05) continue;
+      const double score = static_cast<double>(a.area) + static_cast<double>(b.area);
+      if (score > best_pair) {
+        best_pair = score;
+        user_b = a.cy < b.cy ? &a : &b;
+        pass_b = a.cy < b.cy ? &b : &a;
+      }
+    }
+  }
+  if (!user_b || !pass_b) return std::nullopt;
+  const double fw = (user_b->w + pass_b->w) * 0.5;
+  const double fh = (user_b->h + pass_b->h) * 0.5;
+  const double fx = user_b->x;
+
+  // ปุ่มล็อกอินสีน้ำเงิน/ม่วงอมฟ้า อยู่ใต้ช่องรหัสผ่านและกว้างพอ ๆ กับช่องกรอก
+  cv::Mat blue_mask;
+  cv::inRange(small, cv::Scalar(170, 75, 55), cv::Scalar(255, 165, 145), blue_mask);
+  Blob submit_val;
+  bool has_submit = false;
+  for (const auto& b : components(blue_mask)) {
+    if (b.area < total * 0.006) continue;
+    const double wratio = static_cast<double>(b.w) / fw;
+    if (wratio < 0.65 || wratio > 1.35) continue;
+    const double hratio = static_cast<double>(b.h) / fh;
+    if (hratio < 0.5 || hratio > 1.6) continue;
+    if (std::abs(b.cx - user_b->cx) > W * 0.08) continue;
+    if (b.cy <= pass_b->cy) continue;
+    if (!has_submit || b.area > submit_val.area) {
+      submit_val = b;
+      has_submit = true;
+    }
+  }
+  if (!has_submit) return std::nullopt;
+  const Blob* submit_b = &submit_val;
+
+  LoginLayout layout;
+  layout.user = cv::Point(static_cast<int>(std::lround((user_b->x + user_b->w * 0.5) / s)),
+                          static_cast<int>(std::lround((user_b->y + user_b->h * 0.5) / s)));
+  layout.pass = cv::Point(static_cast<int>(std::lround((pass_b->x + pass_b->w * 0.5) / s)),
+                          static_cast<int>(std::lround((pass_b->y + pass_b->h * 0.5) / s)));
+  layout.submit =
+      cv::Point(static_cast<int>(std::lround((submit_b->x + submit_b->w * 0.5) / s)),
+                static_cast<int>(std::lround((submit_b->y + submit_b->h * 0.5) / s)));
+
+  // ปุ่ม X อยู่มุมขวาบนของหน้าต่าง คำนวณจากกรอบช่องกรอก (อัตราส่วนคงที่ทุก scale)
+  int close_x = static_cast<int>(std::lround((fx + fw * 1.885) / s));
+  int close_y = static_cast<int>(std::lround((user_b->y - fh * 1.45) / s));
+  // ขัดเกลาด้วยการหาตัวอักษร X สีเข้มในบริเวณนั้น ถ้ามี
+  {
+    const int pad_x = static_cast<int>(fw * 0.22 / s);
+    const int pad_y = static_cast<int>(fh * 0.45 / s);
+    const int rx1 = std::max(0, close_x - pad_x);
+    const int ry1 = std::max(0, close_y - pad_y);
+    const int rx2 = std::min(bgr.cols, close_x + pad_x);
+    const int ry2 = std::min(bgr.rows, close_y + pad_y);
+    if (rx2 > rx1 && ry2 > ry1) {
+      cv::Mat roi = bgr(cv::Rect(rx1, ry1, rx2 - rx1, ry2 - ry1));
+      cv::Mat gray;
+      cv::cvtColor(roi, gray, cv::COLOR_BGR2GRAY);
+      cv::Mat dark;
+      cv::threshold(gray, dark, 135, 255, cv::THRESH_BINARY_INV);
+      cv::Mat labels;
+      cv::Mat stats;
+      cv::Mat cent;
+      const int n = cv::connectedComponentsWithStats(dark, labels, stats, cent, 8, CV_32S);
+      double best_area = 0.0;
+      cv::Point best_pt;
+      for (int i = 1; i < n; ++i) {
+        const double area = stats.at<int>(i, cv::CC_STAT_AREA);
+        const int w = stats.at<int>(i, cv::CC_STAT_WIDTH);
+        const int h = stats.at<int>(i, cv::CC_STAT_HEIGHT);
+        if (area < 8.0 || area > 1200.0) continue;
+        if (w > pad_x * 1.5 || h > pad_y * 1.5) continue;
+        if (area > best_area) {
+          best_area = area;
+          best_pt = cv::Point(rx1 + static_cast<int>(std::lround(cent.at<double>(i, 0))),
+                              ry1 + static_cast<int>(std::lround(cent.at<double>(i, 1))));
+        }
+      }
+      if (best_area > 0.0) {
+        close_x = best_pt.x;
+        close_y = best_pt.y;
+      }
+    }
+  }
+  layout.close = cv::Point(close_x, close_y);
+  return layout;
+}
 
 // Faithful port of difflib.SequenceMatcher(None, a, b).ratio() for the short
 // normalized strings used by the OCR server-name matching.
@@ -301,7 +473,7 @@ bool RagnarokBot::start_account_switch(std::optional<int> target_index,
   return true;
 }
 
-void RagnarokBot::_do_login_inputs() {
+void RagnarokBot::_do_login_inputs(const cv::Mat& screen) {
   // กรอก id/pass ของบัญชีเป้าหมายในหน้าล็อกอิน แล้วกดล็อกอิน
   std::optional<Account> acc = _login_target;
   if (!acc) {
@@ -320,26 +492,37 @@ void RagnarokBot::_do_login_inputs() {
       log_error(fmt("โหลด accounts ไม่ได้: %s", e.what()));
     }
   }
+  // หาตำแหน่งช่องบัญชี/รหัสผ่าน/ปุ่มล็อกอินจากหน้าจอจริงก่อน (รองรับ UI scale ต่างกัน)
+  // ถ้าหาไม่ได้ค่อย fallback พิกัดเดิม 1600x900
+  const auto layout = detect_login_layout(screen);
+  const std::array<int, 2> user_pt =
+      layout ? std::array<int, 2>{layout->user.x, layout->user.y} : LOGIN_USER_POINT;
+  const std::array<int, 2> pass_pt =
+      layout ? std::array<int, 2>{layout->pass.x, layout->pass.y} : LOGIN_PASS_POINT;
+  const std::array<int, 2> submit_pt =
+      layout ? std::array<int, 2>{layout->submit.x, layout->submit.y} : LOGIN_SUBMIT_POINT;
   if (!acc) {
     log_warning("ไม่มีข้อมูลบัญชีสำหรับล็อกอิน -> ปิดหน้าล็อกอิน");
-    tap_at(LOGIN_CLOSE_POINT[0], LOGIN_CLOSE_POINT[1], "ปิดหน้าล็อกอิน");
+    const std::array<int, 2> close_pt =
+        layout ? std::array<int, 2>{layout->close.x, layout->close.y} : LOGIN_CLOSE_POINT;
+    tap_at(close_pt[0], close_pt[1], "ปิดหน้าล็อกอิน");
     return;
   }
   log_info(fmt("กรอกบัญชี '%s' ที่หน้าล็อกอิน", acc->id.c_str()));
   if (!_can_act_on_game()) return;
-  tap_at(LOGIN_USER_POINT[0], LOGIN_USER_POINT[1], "ช่องบัญชี");
+  tap_at(user_pt[0], user_pt[1], "ช่องบัญชี");
   sleep_human(0.3, 0.6);
   _clear_text();
   sleep_human(0.2, 0.4);
   _input_text(acc->id);
   sleep_human(0.3, 0.6);
-  tap_at(LOGIN_PASS_POINT[0], LOGIN_PASS_POINT[1], "ช่องรหัสผ่าน");
+  tap_at(pass_pt[0], pass_pt[1], "ช่องรหัสผ่าน");
   sleep_human(0.3, 0.6);
   _clear_text();
   sleep_human(0.2, 0.4);
   _input_text(acc->password);
   sleep_human(0.3, 0.6);
-  tap_at(LOGIN_SUBMIT_POINT[0], LOGIN_SUBMIT_POINT[1], "ปุ่มล็อกอิน");
+  tap_at(submit_pt[0], submit_pt[1], "ปุ่มล็อกอิน");
   sleep_human(1.2, 2.0);
   _switch_phase = "after_login";
   invalidate_foreground_cache();
@@ -665,14 +848,19 @@ bool RagnarokBot::handle_login_flow(const cv::Mat& screen) {
     }
     return true;
   }
-  // 1) หน้าล็อกอิน
-  if (_find(screen, LOGIN_WINDOW_TEMPLATE).has_value()) {
+  // 1) หน้าล็อกอิน (ตรวจจาก template หรือโครงสร้างช่องกรอก/ปุ่มล็อกอินบนภาพ)
+  const bool login_by_template = _find(screen, LOGIN_WINDOW_TEMPLATE).has_value();
+  const auto login_layout = login_by_template ? std::nullopt : detect_login_layout(screen);
+  if (login_by_template || login_layout.has_value()) {
     if (_switch_phase.has_value() &&
         (*_switch_phase == "goto_login" || *_switch_phase == "after_login")) {
-      _do_login_inputs();
+      _do_login_inputs(screen);
     } else {
       log_info("เจอหน้าล็อกอินแต่ไม่ได้อยู่ในโหมดสลับบัญชี -> ปิดหน้าต่าง");
-      tap_at(LOGIN_CLOSE_POINT[0], LOGIN_CLOSE_POINT[1], "ปิดหน้าล็อกอิน");
+      const std::array<int, 2> close_pt =
+          login_layout ? std::array<int, 2>{login_layout->close.x, login_layout->close.y}
+                       : LOGIN_CLOSE_POINT;
+      tap_at(close_pt[0], close_pt[1], "ปิดหน้าล็อกอิน");
       sleep_human(0.6, 1.0);
     }
     return true;
