@@ -21,6 +21,7 @@
 
 #include <windows.h>
 
+#include <opencv2/core/utility.hpp>
 #include <opencv2/imgcodecs.hpp>
 
 #include <algorithm>
@@ -1069,6 +1070,9 @@ int run_cli(int argc, char** argv) {
 int main(int argc, char** argv) {
   SetConsoleOutputCP(CP_UTF8);
   SetConsoleCP(CP_UTF8);
+  // Keep OpenCV internal parallel_for serial; Vision's match_threads controls
+  // the per-process worker budget (important when running several instances).
+  cv::setNumThreads(1);
   try {
     return run_cli(argc, argv);
   } catch (const UsageError& e) {

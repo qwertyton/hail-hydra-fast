@@ -9,12 +9,10 @@ namespace hail_hydra {
 namespace gui {
 
 void GuiApp::draw_home() {
-  const float gap = ImGui::GetStyle().ItemSpacing.x;
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const float left_w = std::max(220.0f, avail.x * 0.55f - gap * 0.5f);
 
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
-  ImGui::BeginChild("home_left", ImVec2(left_w, avail.y), ImGuiChildFlags_None,
+  ImGui::BeginChild("home_left", ImVec2(0.0f, avail.y), ImGuiChildFlags_None,
                     ImGuiWindowFlags_None);
   ImGui::PopStyleVar();
   {
@@ -104,14 +102,6 @@ void GuiApp::draw_home() {
     ImGui::EndDisabled();
     group_end();
   }
-  ImGui::EndChild();
-
-  ImGui::SameLine();
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
-  ImGui::BeginChild("home_right", ImVec2(0.0f, avail.y), ImGuiChildFlags_None,
-                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-  ImGui::PopStyleVar();
-  draw_preview_group("home_preview_group", "ภาพหน้าจอล่าสุด", ImGui::GetContentRegionAvail());
   ImGui::EndChild();
 }
 

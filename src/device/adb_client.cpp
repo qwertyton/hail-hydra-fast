@@ -352,6 +352,8 @@ std::string AdbClient::exec_screencap(const std::string& serial, double timeout_
   transport(sock, serial, deadline);
   send_request(sock, "exec:screencap", deadline);
   read_status(sock, deadline);
+  // Avoid repeated 5.76 MB buffer reallocations per captured frame.
+  sock.buf.reserve(8u * 1024u * 1024u);
   return read_to_eof(sock, deadline);
 }
 

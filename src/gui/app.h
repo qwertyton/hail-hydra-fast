@@ -72,9 +72,7 @@ class GuiApp {
                    bool allow_scroll = false);
   void group_end();
   float group_height(int rows, float extra = 0.0f) const;
-  void draw_preview_group(const char* id, const char* title, const ImVec2& size);
   void draw_switch_combo(const char* id, float width);
-  void update_preview_texture();
   bool colored_button(const char* label, const ImVec2& size, bool enabled,
                       const char* bg_hex, const char* hover_hex, const char* active_hex,
                       const char* off_bg_hex, const char* fg_hex);
@@ -94,9 +92,8 @@ class GuiApp {
   LogView harvest_log_view_;
 
   Texture logo_tex_;
-  Texture preview_tex_;
-  bool preview_failed_ = false;
   std::unordered_map<std::string, std::unique_ptr<Texture>> harvest_icons_;
+  int title_instance_ = -1;
 
   // accounts tab UI state
   int selected_account_ = -1;

@@ -16,6 +16,8 @@
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
 
+#include <opencv2/core/utility.hpp>
+
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -81,6 +83,10 @@ void apply_dark_titlebar_window(HWND hwnd) {
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show_cmd) {
   using namespace hail_hydra;
   using namespace hail_hydra::gui;
+
+  // Multi-instance budget: keep OpenCV's internal parallel_for serial so the
+  // only matching threads are Vision's configured match_threads pool.
+  cv::setNumThreads(1);
 
   ImGui_ImplWin32_EnableDpiAwareness();
   SetCurrentProcessExplicitAppUserModelID(L"HailHydra.RagnarokBot.GUI");
@@ -169,6 +175,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show_cmd) {
   app.init();
   g_app = &app;
   g_renderer = &renderer;
+  {
+    const std::wstring title =
+        L"Hail Hydra - Instance " + std::to_wstring(static_cast<long long>(core->instance()));
+    SetWindowTextW(hwnd, title.c_str());
+  }
 
   ShowWindow(hwnd, show_cmd);
   UpdateWindow(hwnd);
@@ -186,6 +197,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int show_cmd) {
       }
     }
     if (quit_by_message || app.should_quit()) break;
+    if (IsIconic(hwnd)) {
+      // Minimized windows don't need to render; keep CPU/GPU free for other instances.
+      Sleep(50);
+      continue;
+    }
     if (!renderer.prepare_frame()) {
       Sleep(10);
       continue;

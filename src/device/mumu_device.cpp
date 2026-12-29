@@ -116,7 +116,7 @@ std::string MumuDevice::run_command(const std::filesystem::path& exe,
   }
   ProcessResult result;
   try {
-    result = run_process(exe, args, timeout_sec);
+    result = run_process(exe, args, timeout_sec, binary ? (8u * 1024u * 1024u) : 0);
   } catch (const std::exception& e) {
     throw DeviceError(e.what());
   }

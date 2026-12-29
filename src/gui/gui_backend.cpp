@@ -54,7 +54,6 @@ class RealBotBackend final : public BotRunBackend {
     }
     Vision vision(cfg.templates_path(), cfg.match_threshold, cfg.match_threads);
     RagnarokBot bot(dev, vision, cfg, logger);
-    bot.preview_callback = callbacks.set_preview;
     auto control = std::make_shared<RealBotControl>(bot);
     callbacks.set_active_bot(control);
     struct ActiveGuard {
@@ -259,8 +258,6 @@ class RealToolBackend final : public ToolBackend {
     out.ok = true;
     out.message = "แคปหน้าจอ " + std::to_string(img.cols) + "x" + std::to_string(img.rows) +
                   " -> " + path_to_utf8(path);
-    out.preview_path = path_to_utf8(path);
-    out.preview_image = img;
     return out;
   }
 };

@@ -214,15 +214,13 @@ class FakeToolBackend final : public ToolBackend {
   ToolOutcome screenshot(const Config&, Logger&) override {
     ToolOutcome out;
     out.ok = true;
-    out.message = "แคปหน้าจอ 2x2 -> " + preview_path;
-    out.preview_path = preview_path;
-    out.preview_image = cv::Mat(2, 2, CV_8UC3, cv::Scalar(10, 20, 30));
+    out.message = "แคปหน้าจอ 2x2 -> " + screenshot_path;
     return out;
   }
 
   bool fail_launch = false;
   std::string fail_message = "boom";
-  std::string preview_path;
+  std::string screenshot_path;
 };
 
 struct FlowFixture {
@@ -1092,20 +1090,14 @@ TEST_CASE("GUI flow: buttons locked while running") {
   CHECK(f.core->cycles_enabled());
 }
 
-TEST_CASE("GUI flow: tool screenshot updates preview, result and path") {
+TEST_CASE("GUI flow: tool screenshot updates result and path (no preview)") {
   FlowFixture f;
   const fs::path shot_path = f.tmp.path / "screenshots" / "fake.png";
   write_text_file(shot_path, "fake");
-  f.tool->preview_path = path_to_utf8(shot_path);
+  f.tool->screenshot_path = path_to_utf8(shot_path);
   f.core->on_tool_screenshot(f.dialogs);
   REQUIRE(f.wait_until([&] { return !f.core->tool_busy(); }));
-  CHECK(f.core->tool_result().find("แคปหน้าจอ 2x2") != std::string::npos);
-  CHECK(f.core->preview_path() == path_to_utf8(shot_path));
-  cv::Mat preview;
-  REQUIRE(f.core->take_preview(&preview));
-  CHECK(preview.rows == 2);
-  CHECK(preview.cols == 2);
-  CHECK_FALSE(f.core->take_preview(&preview));
+  CHECK(f.core->tool_result() == "แคปหน้าจอ 2x2 -> " + path_to_utf8(shot_path));
   CHECK(f.dialogs.errors.empty());
 }
 

@@ -16,7 +16,7 @@ GUI (Dear ImGui + Win32 + D3D11), OCR และ Harvest mode
 | Phase 2 — CLI (`info/launch/shot/tap/swipe/key/apps/start/pick/find/accounts/state/reset-state/clean`) + prune + ROI picker | เสร็จ |
 | Phase 3 — automation engine | เสร็จ (engine/handlers ครบ + OCR WinRT/PowerShell + replay/order tests) |
 | Phase 4 — harvest | เสร็จ (worker/IPC/logic/pick + tests) |
-| Phase 5 — GUI | เสร็จ (ImGui D3D11 5 แท็บ, preview, workers) |
+| Phase 5 — GUI | เสร็จ (ImGui D3D11 5 แท็บ, workers) — **ไม่มี preview ภาพหน้าจอแล้ว** เพื่อลดทรัพยากรต่อหน้าต่าง |
 | Phase 6 — จูนความเร็ว | **เสร็จ** — auto socket ADB, batch matching + frame cache + preload, WinRT OCR default, foreground cache (พร้อมเปิด), `bench` + [`docs/phase6.md`](docs/phase6.md) |
 | Phase 7 — packaging | **เสร็จ** — `scripts\package.ps1` → `dist\hail-hydra-cpp-windows-x64.zip` (393 ไฟล์ ~7.1 MB, ตรวจไม่พบไฟล์ข้อมูลส่วนตัว/secrets, ทดสอบ unzip แล้วรันได้) |
 
@@ -91,6 +91,25 @@ build Release → `sync-assets.ps1` (สร้าง `dist\config.json` ค่�
 (zip มีโฟลเดอร์ `hail-hydra\` อยู่ข้างใน แตกแล้วดับเบิลคลิก `Run-Hail-Hydra.bat`
 หรือรัน `hail-hydra-gui.exe` / `hail-hydra.exe`) — ไม่มี `accounts.txt`, `accounts.json`,
 `state.json`, `logs\`, `screenshots\`, `status.json`, `worker.pid`, `stop.flag` อยู่ในแพ็กเกจ
+
+## เปิดหลาย instance (แยกโฟลเดอร์เอง)
+
+Hail Hydra ไม่ได้แยก data dir ให้เอง — แต่ละ instance ให้ใช้ **โฟลเดอร์ของตัวเอง** (คัดลอกโฟลเดอร์ `hail-hydra` ที่แตกจาก zip แยกกัน เช่น `hail-hydra-0`, `hail-hydra-1`, ...) แล้วแก้ `config.json` ในแต่ละโฟลเดอร์:
+
+```json
+{
+  "instance": 0,            // MuMu instance ของจอนี้ (0, 1, 2, 3, ...)
+  "adb_port": null,         // null = หาเองจาก MuMuManager
+  "match_threads": 2,       // แนะนำ 2 สำหรับ 4 จอขึ้นไป (1 = เบาที่สุด, 0 = auto 8 เธรด)
+  "foreground_cache_ms": 0
+}
+```
+
+- แต่ละโฟลเดอร์มี `accounts.txt`, `state.json`, `logs\`, `screenshots\`, `modes\harvest\` แยกอิสระ
+- เปิด `hail-hydra-gui.exe` (หรือ `Run-Hail-Hydra.bat`) ในแต่ละโฟลเดอร์ — ชื่อหน้าต่างแสดง `Hail Hydra - Instance N` ตามค่า `instance` ใน `config.json`
+- GUI ไม่มี preview ภาพหน้าจอแล้ว (ลด RAM/GPU/CPU ต่อหน้าต่าง); ใช้ปุ่ม "แคปหน้าจอ" ในแท็บเครื่องมือเพื่อบันทึกไฟล์ภาพ
+- OpenCV ภายในถูกตั้งเป็น single-thread (`cv::setNumThreads(1)`) ดังนั้นจำนวนเธรด match ต่อโปรเซส = `match_threads` เท่านั้น; หน้าต่างที่ minimize จะหยุด render
+- คำแนะนำสำหรับ 4+ จอ: `match_threads = 2` ต่อจอ (รวม ~8 เธรด match บน CPU 12 เธรด) และตั้ง MuMu แต่ละจอ ~2 cores / 2–3 GB / 30 FPS
 
 ## โครงสร้าง repo
 

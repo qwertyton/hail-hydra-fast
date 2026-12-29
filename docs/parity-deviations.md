@@ -133,3 +133,13 @@ GUI ถูกพอร์ตด้วย Dear ImGui + Win32 + Direct3D 11 ตา
 - `scripts\package.ps1` เรียก `sync-assets.ps1 -ForceConfig` เพื่อให้ `dist\config.json` ในแพ็กเกจเป็นค่าเริ่มต้นล่าสุด (มีคีย์ `adb_transport/foreground_cache_ms/match_threads/ocr_backend` ครบ) ไม่ติด config ที่ผู้ใช้แก้ใน `dist\`
 - staging ประกอบเฉพาะไฟล์ที่อนุญาต (`hail-hydra.exe`, `hail-hydra-gui.exe`, `Run-Hail-Hydra.bat`, `README.md`, `config.json`, `accounts.example.*`, `bot\ocr.ps1`, `templates\`, `assets\`, `modes\harvest\config.json`, `modes\harvest\templates\`) และลบไฟล์รันไทม์/ข้อมูลส่วนตัวถ้าหลุดเข้ามา
 - ตรวจ zip `dist\hail-hydra-cpp-windows-x64.zip`: 393 ไฟล์ ~7.1 MB, ไม่มี `accounts.txt/accounts.json/state.json/logs/screenshots/status.json/worker.pid/stop.flag`; แตกไฟล์ในโฟลเดอร์ temp แล้ว `hail-hydra.exe --help`, `find --source`, `harvest-worker --dry-run` ทำงานได้ (exe เป็น static CRT + static OpenCV ไม่ต้องมี DLL เพิ่ม)
+
+### Multi-instance / lightweight GUI (post-Phase 7, ตามคำสั่งผู้ใช้)
+
+- **ลบ preview ภาพหน้าจอออกจาก GUI ทั้งชุด** (ตั้งใจให้ต่างจาก SPEC §3.8 และ GUI Python): เอา `RagnarokBot::preview_callback` ใน `grab()`, `GuiCore` preview handoff/`set_preview_mat`/`take_preview`, `Texture` preview + `update_preview_texture`/`draw_preview_group`, แผง preview ในแท็บหลัก/เครื่องมือออก — เหตุผล: ลด RAM/VRAM/งาน UI ต่อเฟรมเมื่อเปิด GUI หลายหน้าต่าง; แท็บเครื่องมือยังกด "แคปหน้าจอ" เพื่อเซฟไฟล์ได้ตามเดิม (แสดง path ในผลลัพธ์)
+- **ไม่ทำ data-dir ต่อ instance ในโปรแกรม** (ตามคำสั่งผู้ใช้): ผู้ใช้คัดลอกโฟลเดอร์แยกเองต่อจอ และใช้ `config.json` (`instance`, `adb_port`) ที่มีอยู่แล้ว; `--instance`/`--port` ของ CLI ยังใช้ได้เหมือนเดิม
+- **ชื่อหน้าต่าง GUI** แสดง `Hail Hydra - Instance N` ตาม `config.instance` (อัปเดตเมื่อบันทึกค่าใหม่) เพื่อแยกหน้าต่างหลายจอ
+- **ลดเธรดต่อโปรเซส**: เรียก `cv::setNumThreads(1)` ใน `main_cli.cpp` และ `main_gui.cpp` เพื่อให้ OpenCV internal `parallel_for` เป็น serial — เธรด match ต่อโปรเซสเหลือเท่ากับ `match_threads` ของ Vision เท่านั้น (แนะนำ `match_threads = 2` สำหรับ 4+ จอ; `1` = เบาที่สุด, `0` = auto 8 เธรดเหมือน Phase 6)
+- **ประหยัดตอน minimize**: main loop ของ GUI ข้ามการ render เมื่อหน้าต่างถูก minimize (`IsIconic` → `Sleep(50)`)
+- **ลด realloc ต่อเฟรมแคปจอ**: `AdbClient::exec_screencap` จอง buffer 8 MB ก่อนอ่าน raw; `run_process` จอง stdout 8 MB เมื่ออ่านแบบ binary (`screencap` ผ่าน process mode)
+- เทสต์ GUI flow ปรับจาก "tool screenshot updates preview" เป็นตรวจ result/path อย่างเดียว (ไม่มี preview API แล้ว)

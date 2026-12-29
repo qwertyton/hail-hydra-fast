@@ -55,6 +55,7 @@ GuiCore::GuiCore(DialogHost& dialogs, std::shared_ptr<BotRunBackend> bot_backend
     : bot_backend_(bot_backend ? std::move(bot_backend) : make_real_bot_backend()),
       tool_backend_(tool_backend ? std::move(tool_backend) : make_real_tool_backend()) {
   Config cfg = Config::load();
+  instance_ = cfg.instance;
   const auto log_file = cfg.logs_path() / daily_log_file_name("bot");
   logger_.configure_file(log_file, false);
   logger_.add_sink([this](LogLevel level, std::string_view line) {
@@ -113,21 +114,6 @@ void GuiCore::append_log(const DisplayLogLine& line) {
     log_lines_.erase(log_lines_.begin(),
                      log_lines_.begin() + static_cast<std::ptrdiff_t>(log_lines_.size() - 1500));
   }
-}
-
-void GuiCore::set_preview_mat(const cv::Mat& mat) {
-  if (mat.empty()) return;
-  std::lock_guard<std::mutex> lock(preview_mutex_);
-  preview_mat_ = mat;
-  ++preview_generation_;
-}
-
-bool GuiCore::take_preview(cv::Mat* out) {
-  std::lock_guard<std::mutex> lock(preview_mutex_);
-  if (preview_generation_ == preview_taken_generation_) return false;
-  preview_taken_generation_ = preview_generation_;
-  if (out != nullptr) *out = preview_mat_;
-  return true;
 }
 
 // ------------------------------------------------------------------ queue / state
@@ -203,7 +189,6 @@ void GuiCore::start_bot(const Config& cfg, std::optional<int> max_cycles,
           std::lock_guard<std::mutex> lock(self->bot_mutex_);
           self->active_bot_ = std::move(bot);
         };
-        cb.set_preview = [self](const cv::Mat& mat) { self->set_preview_mat(mat); };
         try {
           backend->run(cfg, task, max_cycles, switch_index, self->logger_, cb);
         } catch (const std::exception& e) {
@@ -570,6 +555,7 @@ void GuiCore::on_settings_save(DialogHost& dialogs) {
   }
   try {
     const auto path = cfg.save();
+    instance_ = cfg.instance;
     logger_.info("bot.gui", "บันทึกการตั้งค่าแล้ว -> " + path_to_utf8(path));
     settings_status_ = "บันทึก config.json แล้ว — มีผลเมื่อเริ่มบอทรอบถัดไป";
   } catch (const std::exception& e) {
@@ -627,18 +613,6 @@ void GuiCore::on_tool_done(DialogHost& dialogs, const std::string& label,
   if (outcome.ok) {
     logger_.info("bot.gui", label + ": สำเร็จ");
     tool_result_ = outcome.message;
-    if (label == "แคปหน้าจอ" && !outcome.preview_path.empty()) {
-      std::error_code ec;
-      if (std::filesystem::exists(outcome.preview_path, ec)) {
-        if (outcome.preview_image && !outcome.preview_image->empty()) {
-          set_preview_mat(*outcome.preview_image);
-        } else {
-          auto img = imread_unicode(outcome.preview_path);
-          if (img && !img->empty()) set_preview_mat(*img);
-        }
-        preview_path_ = outcome.preview_path;
-      }
-    }
   } else {
     logger_.error("bot.gui", label + ": ไม่สำเร็จ — " + outcome.message);
     tool_result_ = "ไม่สำเร็จ: " + outcome.message;

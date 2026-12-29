@@ -62,8 +62,10 @@ std::wstring build_command_line(const std::wstring& argv0, const std::vector<std
 
 ProcessResult run_process(const std::filesystem::path& exe,
                           const std::vector<std::string>& args,
-                          double timeout_sec) {
+                          double timeout_sec,
+                          std::size_t reserve_stdout) {
   ProcessResult result;
+  if (reserve_stdout > 0) result.stdout_data.reserve(reserve_stdout);
 
   SECURITY_ATTRIBUTES sa{};
   sa.nLength = sizeof(sa);

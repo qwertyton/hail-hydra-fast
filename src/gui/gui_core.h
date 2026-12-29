@@ -41,8 +41,6 @@ struct GuiLogLine {
 struct ToolOutcome {
   bool ok = false;
   std::string message;
-  std::string preview_path;
-  std::optional<cv::Mat> preview_image;
 };
 
 // Wrapper around a running bot (RagnarokBot in production, fake in tests).
@@ -58,7 +56,6 @@ struct BotCallbacks {
   std::function<bool()> cancel_requested;
   std::function<void(const std::string&)> set_phase;
   std::function<void(std::shared_ptr<IBotControl>)> set_active_bot;
-  std::function<void(const cv::Mat&)> set_preview;
 };
 
 // Runs the whole flow of gui.py _run_bot on the worker thread.
@@ -97,6 +94,7 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   Logger& logger() { return logger_; }
   HarvestController& harvest();
   const HarvestController& harvest() const;
+  int instance() const { return instance_; }
 
   // ---- UI loop hooks (UI thread) ----
   void poll_queue(DialogHost& dialogs);
@@ -125,12 +123,10 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   int pending_tab() const { return pending_tab_; }
   void clear_pending_tab() { pending_tab_ = -1; }
 
-  // ---- log / tool result / preview ----
+  // ---- log / tool result ----
   const std::vector<GuiLogLine>& log_lines() const { return log_lines_; }
   void clear_log() { log_lines_.clear(); }
   const std::string& tool_result() const { return tool_result_; }
-  const std::string& preview_path() const { return preview_path_; }
-  bool take_preview(cv::Mat* out);
 
   // ---- run controls ----
   const std::string& run_mode() const { return run_mode_; }
@@ -211,7 +207,6 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   void push_phase(const std::string& phase);
   void push_error(const std::string& message);
   void append_log(const DisplayLogLine& line);
-  void set_preview_mat(const cv::Mat& mat);
   void on_bot_finished();
   void on_tool_done(DialogHost& dialogs, const std::string& label, const ToolOutcome& outcome);
   bool ensure_accounts_saved(DialogHost& dialogs);
@@ -231,11 +226,6 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   std::mutex queue_mutex_;
   std::deque<GuiEvent> queue_;
 
-  std::mutex preview_mutex_;
-  cv::Mat preview_mat_;
-  uint64_t preview_generation_ = 0;
-  uint64_t preview_taken_generation_ = 0;
-
   std::mutex bot_mutex_;
   std::shared_ptr<IBotControl> active_bot_;
   std::shared_ptr<std::atomic<bool>> cancel_;
@@ -251,7 +241,7 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   std::string phase_ = "พร้อมเริ่ม";
   std::vector<GuiLogLine> log_lines_;
   std::string tool_result_;
-  std::string preview_path_;
+  int instance_ = 0;
   std::string settings_status_ = "แก้ไขได้เมื่อบอทหยุด • ค่าที่บันทึกมีผลเมื่อเริ่มบอทรอบถัดไป";
   std::map<std::string, std::string> setting_values_;
   std::string run_mode_ = "continuous";

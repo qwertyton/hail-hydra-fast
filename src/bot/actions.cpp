@@ -20,12 +20,6 @@ using bot_detail::fmt;
 
 cv::Mat RagnarokBot::grab() {
   cv::Mat screen = device->screenshot();
-  if (preview_callback) {
-    try {
-      preview_callback(screen);
-    } catch (...) {
-    }
-  }
   if (vision) vision->begin_frame(screen);
   return screen;
 }

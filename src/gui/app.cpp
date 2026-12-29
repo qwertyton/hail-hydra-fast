@@ -144,19 +144,14 @@ bool GuiApp::init() {
   return true;
 }
 
-void GuiApp::update_preview_texture() {
-  cv::Mat mat;
-  if (!core_->take_preview(&mat)) return;
-  if (mat.empty()) return;
-  if (preview_tex_.update_mat(renderer_.device(), renderer_.context(), mat)) {
-    preview_failed_ = false;
-  } else {
-    preview_failed_ = true;
-  }
-}
-
 void GuiApp::frame() {
   dialogs_.hwnd = hwnd_;
+  if (title_instance_ != core_->instance()) {
+    title_instance_ = core_->instance();
+    const std::wstring title =
+        L"Hail Hydra - Instance " + std::to_wstring(static_cast<long long>(title_instance_));
+    SetWindowTextW(hwnd_, title.c_str());
+  }
   core_->poll_queue(dialogs_);
   core_->tick();
   core_->harvest().poll();
@@ -171,7 +166,6 @@ void GuiApp::frame() {
   }
   process_close();
   if (quit_) return;
-  update_preview_texture();
   draw_root();
 }
 
@@ -225,7 +219,6 @@ void GuiApp::shutdown_final() {
     harvest_shutdown_done_ = true;
   }
   harvest_icons_.clear();
-  preview_tex_.release();
   logo_tex_.release();
   threads_detached_ = core_->detach_remaining_threads();
 }
@@ -273,58 +266,6 @@ bool GuiApp::colored_button(const char* label, const ImVec2& size, bool enabled,
   if (!enabled) ImGui::EndDisabled();
   ImGui::PopStyleColor(5);
   return clicked && enabled;
-}
-
-void GuiApp::draw_preview_group(const char* id, const char* title, const ImVec2& size) {
-  group_begin(id, title, size);
-  const bool has_path = !core_->preview_path().empty();
-  const float footer_h =
-      has_path ? (ImGui::GetTextLineHeight() * 2.0f + ImGui::GetStyle().ItemSpacing.y) : 0.0f;
-  const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const ImVec2 area(std::max(10.0f, avail.x), std::max(10.0f, avail.y - footer_h));
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::vec4(ui::kPreviewBg));
-  ImGui::PushStyleColor(ImGuiCol_Border, ui::vec4(ui::kBorder));
-  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-  ImGui::BeginChild("##preview_area", area, ImGuiChildFlags_Borders,
-                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-  if (preview_failed_) {
-    ImGui::TextColored(ui::vec4("#f47067"), "แสดงตัวอย่างไม่ได้");
-  } else if (preview_tex_.valid()) {
-    const ImVec2 inner = ImGui::GetContentRegionAvail();
-    const float scale = std::min(inner.x / static_cast<float>(preview_tex_.width()),
-                                 inner.y / static_cast<float>(preview_tex_.height()));
-    const ImVec2 disp(static_cast<float>(preview_tex_.width()) * scale,
-                      static_cast<float>(preview_tex_.height()) * scale);
-    const ImVec2 cur = ImGui::GetCursorPos();
-    ImGui::SetCursorPos(ImVec2(cur.x + std::max(0.0f, (inner.x - disp.x) * 0.5f),
-                               cur.y + std::max(0.0f, (inner.y - disp.y) * 0.5f)));
-    ImGui::Image(preview_tex_.id(), disp);
-    ImGui::Dummy(ImVec2(0.0f, 0.0f));
-  } else {
-    const ImVec2 base = ImGui::GetCursorScreenPos();
-    const ImVec2 inner = ImGui::GetContentRegionAvail();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const char* msg1 = "ยังไม่มีภาพหน้าจอ";
-    const char* msg2 = "(กด 'แคปหน้าจอ' ในแท็บเครื่องมือ)";
-    const ImVec2 s1 = ImGui::CalcTextSize(msg1);
-    const ImVec2 s2 = ImGui::CalcTextSize(msg2);
-    const float cx = base.x + inner.x * 0.5f;
-    const float cy = base.y + inner.y * 0.5f;
-    dl->AddText(ImVec2(cx - s1.x * 0.5f, cy - s1.y - 2.0f), ui::rgba(ui::kTextDim), msg1);
-    dl->AddText(ImVec2(cx - s2.x * 0.5f, cy + 2.0f), ui::rgba(ui::kTextDim), msg2);
-    ImGui::Dummy(inner);
-  }
-  ImGui::EndChild();
-  ImGui::PopStyleVar(3);
-  ImGui::PopStyleColor(2);
-  if (has_path) {
-    ImGui::PushStyleColor(ImGuiCol_Text, ui::vec4(ui::kTextDim));
-    ImGui::TextWrapped("ไฟล์ล่าสุด: %s", core_->preview_path().c_str());
-    ImGui::PopStyleColor();
-  }
-  group_end();
 }
 
 void GuiApp::draw_switch_combo(const char* id, float width) {

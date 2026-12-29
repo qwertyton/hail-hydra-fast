@@ -148,8 +148,6 @@ class RagnarokBot {
   // Test hooks: replace sleeping without changing handler logic.
   std::function<void()> sleep_human_override;
   std::function<void(double)> sleep_plain_override;
-  // GUI hook: optional observer of every grabbed frame (no behavioural effect).
-  std::function<void(const cv::Mat&)> preview_callback;
 
   // ---- persistent state ----
   Json _load_state();

@@ -11,11 +11,10 @@ void GuiApp::draw_tools() {
   const ImGuiStyle& st = ImGui::GetStyle();
   const float gap = st.ItemSpacing.x;
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const float left_w = std::max(240.0f, (avail.x - gap) * 0.5f);
   const bool tools_on = core_->tool_buttons_enabled();
 
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
-  ImGui::BeginChild("tools_left", ImVec2(left_w, avail.y), ImGuiChildFlags_None,
+  ImGui::BeginChild("tools_left", ImVec2(0.0f, avail.y), ImGuiChildFlags_None,
                     ImGuiWindowFlags_None);
   ImGui::PopStyleVar();
   {
@@ -71,17 +70,7 @@ void GuiApp::draw_tools() {
     ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
     group_end();
-  }
-  ImGui::EndChild();
 
-  ImGui::SameLine();
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
-  ImGui::BeginChild("tools_right", ImVec2(0.0f, avail.y), ImGuiChildFlags_None,
-                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-  ImGui::PopStyleVar();
-  {
-    const float preview_h = std::max(180.0f, ImGui::GetContentRegionAvail().y * 0.46f);
-    draw_preview_group("tools_preview_group", "ภาพหน้าจอล่าสุด", ImVec2(0.0f, preview_h));
     ImGui::Spacing();
     group_begin("tools_result_group", "ผลลัพธ์",
                 ImVec2(0.0f, std::max(90.0f, ImGui::GetContentRegionAvail().y)));
