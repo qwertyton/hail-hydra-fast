@@ -228,6 +228,40 @@ TEST_CASE("Updater helper applies files, preserves user data and backs up old fi
   CHECK(fs::exists(staging / L"apply.lock"));
 }
 
+TEST_CASE("Updater helper snapshots and restores user accounts/state/config") {
+  TempDir tmp;
+  const fs::path install = tmp.path / "install";
+  const fs::path payload = tmp.path / "payload";
+  const fs::path staging = tmp.path / "staging";
+  const fs::path backup = tmp.path / "backup";
+  fs::create_directories(install);
+
+  write_payload_file(payload, install, "hail-hydra-gui.exe", "new gui");
+  write_payload_file(payload, install, "hail-hydra-updater.exe", "new updater");
+  write_text(install / L"accounts.txt", "user1,pass1\nuser2,pass2\n");
+  write_text(install / L"state.json", "{\"current_index\": 1}");
+  write_text(install / L"config.json", "{\"user\": true}");
+  write_text(install / L"modes" / L"harvest" / L"config.json", "{\"harvest\": true}");
+
+  const std::vector<std::wstring> args = {
+      L"--install-dir", quote(install),
+      L"--payload", quote(payload),
+      L"--staging-root", quote(staging),
+      L"--backup-root", quote(backup),
+      L"--log", quote(staging / L"update.log"),
+      L"--no-restart",
+  };
+  CHECK(run_updater(args, tmp.path) == 0);
+
+  CHECK(read_text(install / L"accounts.txt") == "user1,pass1\nuser2,pass2\n");
+  CHECK(read_text(install / L"state.json") == "{\"current_index\": 1}");
+  CHECK(read_text(install / L"config.json") == "{\"user\": true}");
+  CHECK(read_text(install / L"modes" / L"harvest" / L"config.json") == "{\"harvest\": true}");
+  CHECK(fs::is_regular_file(backup / L"userdata" / L"accounts.txt"));
+  CHECK(fs::is_regular_file(backup / L"userdata" / L"state.json"));
+  CHECK(fs::is_regular_file(backup / L"userdata" / L"config.json"));
+}
+
 TEST_CASE("Updater helper rolls back earlier files when a later replacement fails") {
   TempDir tmp;
   const fs::path install = tmp.path / "install";

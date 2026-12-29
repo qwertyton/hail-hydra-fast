@@ -184,6 +184,63 @@ struct AppliedFile {
   bool existed = false;
 };
 
+// ไฟล์ข้อมูลผู้ใช้ที่ต้องอยู่รอดทุกครั้งที่อัปเดต (แม้ payload จะมีไฟล์ชื่อเดียวกันหรือไม่ก็ตาม)
+std::vector<fs::path> collect_user_data_files(const fs::path& install_dir) {
+  static const wchar_t* kPaths[] = {
+      L"config.json",
+      L"accounts.txt",
+      L"accounts.json",
+      L"state.json",
+      L"modes\\harvest\\config.json",
+      L"modes\\harvest\\status.json",
+      L"modes\\harvest\\worker.pid",
+      L"modes\\harvest\\stop.flag",
+  };
+  std::vector<fs::path> out;
+  for (const wchar_t* p : kPaths) {
+    const fs::path rel(p);
+    std::error_code ec;
+    if (fs::is_regular_file(install_dir / rel, ec)) out.push_back(rel);
+  }
+  return out;
+}
+
+bool snapshot_user_data(const Options& opts, const std::vector<fs::path>& user_files, Log& log) {
+  if (user_files.empty()) return true;
+  const fs::path root = opts.backup_root / L"userdata";
+  for (const fs::path& rel : user_files) {
+    const fs::path src = opts.install_dir / rel;
+    const fs::path dst = root / rel;
+    std::error_code ec;
+    fs::create_directories(dst.parent_path(), ec);
+    if (ec || !CopyFileW(src.c_str(), dst.c_str(), FALSE)) {
+      log.line(L"snapshot user data failed: " + rel.wstring());
+      return false;
+    }
+    log.line(L"snapshot user data: " + rel.wstring());
+  }
+  return true;
+}
+
+bool restore_user_data(const Options& opts, const std::vector<fs::path>& user_files, Log& log) {
+  if (user_files.empty()) return true;
+  const fs::path root = opts.backup_root / L"userdata";
+  bool ok = true;
+  for (const fs::path& rel : user_files) {
+    const fs::path src = root / rel;
+    const fs::path dst = opts.install_dir / rel;
+    std::error_code ec;
+    fs::create_directories(dst.parent_path(), ec);
+    if (ec || !CopyFileW(src.c_str(), dst.c_str(), FALSE)) {
+      log.line(L"restore user data failed: " + rel.wstring());
+      ok = false;
+    } else {
+      log.line(L"restored user data: " + rel.wstring());
+    }
+  }
+  return ok;
+}
+
 void rollback(const Options& opts, const std::vector<AppliedFile>& applied, Log& log) {
   for (auto it = applied.rbegin(); it != applied.rend(); ++it) {
     const fs::path dest = opts.install_dir / it->relative;
@@ -311,6 +368,12 @@ int run(const Options& opts, Log& log) {
     if (ec) error = L"ไม่สามารถสร้างโฟลเดอร์สำรองได้";
   }
 
+  const std::vector<fs::path> user_files =
+      error.empty() ? collect_user_data_files(opts.install_dir) : std::vector<fs::path>{};
+  if (error.empty() && !snapshot_user_data(opts, user_files, log)) {
+    error = L"สำรองข้อมูลบัญชี/state ไม่สำเร็จ";
+  }
+
   std::vector<AppliedFile> applied;
   if (error.empty()) {
     log.line(L"applying " + std::to_wstring(source_files.size()) + L" files");
@@ -359,6 +422,11 @@ int run(const Options& opts, Log& log) {
       applied.push_back(AppliedFile{rel, existed});
       log.line(L"replaced " + rel.wstring());
     }
+  }
+
+  // คืนไฟล์ข้อมูลผู้ใช้จาก snapshot เสมอหลังอัปเดต (กันบัญชี/state หายทุกกรณี)
+  if (error.empty() && !restore_user_data(opts, user_files, log)) {
+    error = L"กู้คืนข้อมูลบัญชี/state ไม่สำเร็จ";
   }
 
   if (!error.empty()) {
