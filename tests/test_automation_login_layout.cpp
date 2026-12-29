@@ -111,6 +111,28 @@ TEST_CASE("login layout: char select can be detected from continue button fallba
   CHECK(std::abs(f.device.taps[0].second - 809) <= 3);
 }
 
+TEST_CASE("login layout: handle_return_to_login does not stall on login dialog without template") {
+  LoginFixture f;
+  f.make();
+  f.bot->_switch_phase = "goto_login";
+  const cv::Mat screen = draw_login_screen(1600, 900, 370, 310, 480, 86);
+
+  // ต้องปล่อยให้ handle_login_flow ทำงานต่อ (ไม่ sleep ค้างใน handle_return_to_login)
+  CHECK_FALSE(f.bot->handle_return_to_login(screen));
+  CHECK(f.device.taps.empty());
+}
+
+TEST_CASE("login layout: char select can continue via char_continue_btn fallback") {
+  LoginFixture f;
+  f.vision.matches[CHAR_CONTINUE_TEMPLATE] =
+      Match{CHAR_CONTINUE_TEMPLATE, 0.92, 1268, 766, 288, 86};
+  f.make();
+  f.bot->_switch_phase = "goto_login";
+  const cv::Mat screen = cv::Mat::zeros(900, 1600, CV_8UC3);
+
+  CHECK_FALSE(f.bot->handle_return_to_login(screen));
+}
+
 TEST_CASE("login layout: falls back to 1600x900 points when template-only screen") {
   LoginFixture f;
   f.vision.matches[LOGIN_WINDOW_TEMPLATE] =

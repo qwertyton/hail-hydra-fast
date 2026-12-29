@@ -979,10 +979,13 @@ bool RagnarokBot::handle_return_to_login(const cv::Mat& screen) {
   }
   // 4) หน้า title / login / เลือกตัวละคร -> ให้ handle_popups + handle_login_flow จัดการตามปกติ
   const std::vector<std::string> login_screens = {
-      TITLE_TAP_TEMPLATE,        TITLE_ACCOUNT_TEMPLATE,  SERVER_SELECT_TITLE_TEMPLATE,
-      ACCOUNT_SWITCH_TEMPLATE,   LOGIN_WINDOW_TEMPLATE,   CHAR_SELECT_TITLE_TEMPLATE,
-      CHAR_CREATE_TITLE_TEMPLATE, CHAR_START_TEMPLATE};
+      TITLE_TAP_TEMPLATE,        TITLE_ACCOUNT_TEMPLATE,   SERVER_SELECT_TITLE_TEMPLATE,
+      ACCOUNT_SWITCH_TEMPLATE,   LOGIN_WINDOW_TEMPLATE,    CHAR_SELECT_TITLE_TEMPLATE,
+      CHAR_CONTINUE_TEMPLATE,    CHAR_CREATE_TITLE_TEMPLATE, CHAR_START_TEMPLATE};
   if (find_any(screen, login_screens)) return false;
+  // หน้า login อาจมีพื้นหลัง/animation ต่างกันจน template ไม่ match
+  // ให้ตรวจจากโครงสร้างช่องกรอก/ปุ่มล็อกอินด้วย ไม่อย่างนั้นจะค้างที่ goto_login ตลอด
+  if (detect_login_layout(screen).has_value()) return false;
   // 5) ป็อปอัป/ข้อความข้ามตามปกติ (เช่น ป็อปอัปอีเวนต์หน้า title) -> ปล่อยให้ handle_popups จัดการ
   std::vector<std::string> popup_names = popup_templates;
   popup_names.push_back("tap_to_skip");
