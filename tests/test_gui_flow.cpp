@@ -217,10 +217,29 @@ class FakeToolBackend final : public ToolBackend {
     out.message = "แคปหน้าจอ 2x2 -> " + screenshot_path;
     return out;
   }
+  PackageScanResult scan_packages(const Config& cfg) override {
+    scan_config = cfg;
+    if (fail_scan) {
+      PackageScanResult out;
+      out.ok = false;
+      out.message = fail_scan_message;
+      return out;
+    }
+    PackageScanResult out;
+    out.ok = true;
+    out.packages = scan_packages_list;
+    out.foreground = scan_foreground;
+    return out;
+  }
 
   bool fail_launch = false;
   std::string fail_message = "boom";
   std::string screenshot_path;
+  bool fail_scan = false;
+  std::string fail_scan_message = "scan boom";
+  std::vector<std::string> scan_packages_list;
+  std::string scan_foreground;
+  Config scan_config;
 };
 
 struct FlowFixture {
@@ -1178,6 +1197,71 @@ TEST_CASE("GUI flow: settings save/reset and status text") {
   CHECK(f.core->setting_values().at("adb_transport") == "auto");
   CHECK(f.core->settings_status() == "ตั้งเป็นค่าเริ่มต้นในหน้าจอแล้ว — ยังไม่บันทึก");
   CHECK(Config::load().instance == 3);
+}
+
+TEST_CASE("GUI flow: package scan uses current form values and fills candidates") {
+  FlowFixture f;
+  f.core->setting_values()["instance"] = "4";
+  f.core->setting_values()["adb_port"] = "16416";
+  f.core->setting_values()["package"] = "com.b.game";
+  f.tool->scan_packages_list = {"com.c.other", "com.b.game", "com.a.game"};
+  f.tool->scan_foreground = "com.a.game";
+
+  REQUIRE(f.core->scan_packages_enabled());
+  f.core->on_scan_packages(f.dialogs);
+  REQUIRE(f.wait_until([&] { return f.core->scan_result_ready(); }));
+  CHECK(f.dialogs.errors.empty());
+  CHECK(f.tool->scan_config.instance == 4);
+  CHECK(f.tool->scan_config.adb_port.has_value());
+  CHECK(*f.tool->scan_config.adb_port == 16416);
+
+  const PackageScanResult& result = f.core->scan_result();
+  CHECK(result.ok);
+  CHECK(result.packages.size() == 3);
+  CHECK(result.foreground == "com.a.game");
+
+  const auto ordered =
+      package_scan_candidates(result.packages, "com.b.game", result.foreground, "");
+  REQUIRE(ordered.size() == 3);
+  CHECK(ordered[0].name == "com.a.game");
+  CHECK(ordered[0].is_foreground);
+  CHECK_FALSE(ordered[0].is_current);
+  CHECK(ordered[1].name == "com.b.game");
+  CHECK(ordered[1].is_current);
+  CHECK_FALSE(ordered[1].is_foreground);
+  CHECK(ordered[2].name == "com.c.other");
+
+  const auto filtered =
+      package_scan_candidates(result.packages, "com.b.game", result.foreground, "  GAME ");
+  REQUIRE(filtered.size() == 2);
+  CHECK(filtered[0].name == "com.a.game");
+  CHECK(filtered[1].name == "com.b.game");
+  CHECK(package_scan_candidates(result.packages, "com.b.game", result.foreground, "nope").empty());
+
+  f.core->consume_scan_result();
+  CHECK_FALSE(f.core->scan_result_ready());
+  CHECK(f.core->scan_packages_enabled());
+}
+
+TEST_CASE("GUI flow: package scan failure and invalid form values") {
+  FlowFixture f;
+  f.core->setting_values()["instance"] = "not-a-number";
+  f.core->on_scan_packages(f.dialogs);
+  REQUIRE(f.dialogs.errors.size() == 1);
+  CHECK(f.dialogs.errors[0].title == "สแกน package ไม่สำเร็จ");
+  CHECK_FALSE(f.core->scan_busy());
+  CHECK_FALSE(f.core->scan_result_ready());
+
+  f.core->setting_values()["instance"] = "0";
+  f.tool->fail_scan = true;
+  f.tool->fail_scan_message = "เชื่อมต่อ MuMu ไม่ได้";
+  f.core->on_scan_packages(f.dialogs);
+  REQUIRE(f.wait_until([&] { return f.dialogs.errors.size() == 2; }));
+  CHECK(f.dialogs.errors[1].title == "สแกน package ไม่สำเร็จ");
+  CHECK(f.dialogs.errors[1].message == "เชื่อมต่อ MuMu ไม่ได้");
+  CHECK_FALSE(f.core->scan_busy());
+  CHECK_FALSE(f.core->scan_result_ready());
+  CHECK(f.core->scan_packages_enabled());
 }
 
 TEST_CASE("GUI flow: state summary and done marks refresh from state.json") {

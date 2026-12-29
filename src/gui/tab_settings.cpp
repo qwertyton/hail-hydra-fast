@@ -21,6 +21,7 @@ void GuiApp::draw_settings_group(const std::string& group) {
     return;
   }
   const float label_w = std::max(110.0f, ImGui::GetContentRegionAvail().x * 0.56f);
+  const float gap = ImGui::GetStyle().ItemSpacing.x;
   if (ImGui::BeginTable(table_id.c_str(), 2,
                         ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingFixedFit)) {
     ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, label_w);
@@ -33,9 +34,23 @@ void GuiApp::draw_settings_group(const std::string& group) {
       ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted(spec->label.c_str());
       ImGui::TableNextColumn();
-      ImGui::SetNextItemWidth(-1.0f);
       std::string& value = core_->setting_values()[key];
-      ui::input_text_string(("##" + key).c_str(), &value);
+      if (key == "package") {
+        const std::string scan_label = core_->scan_busy() ? "กำลังสแกน..." : "สแกน";
+        const float btn_w = ui::button_width(scan_label.c_str());
+        const float input_w = std::max(60.0f, ImGui::GetContentRegionAvail().x - btn_w - gap);
+        ImGui::SetNextItemWidth(input_w);
+        ui::input_text_string("##package", &value);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!core_->scan_packages_enabled());
+        if (ImGui::Button((scan_label + "##package_scan").c_str())) {
+          core_->on_scan_packages(dialogs_);
+        }
+        ImGui::EndDisabled();
+      } else {
+        ImGui::SetNextItemWidth(-1.0f);
+        ui::input_text_string(("##" + key).c_str(), &value);
+      }
     }
     ImGui::EndTable();
   }
@@ -82,6 +97,77 @@ void GuiApp::draw_settings() {
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted(core_->settings_status().c_str());
   ImGui::PopStyleColor();
+  draw_package_scan_modal();
+}
+
+void GuiApp::draw_package_scan_modal() {
+  if (core_->scan_result_ready()) {
+    core_->consume_scan_result();
+    package_scan_filter_[0] = '\0';
+    ImGui::OpenPopup("##package_scan_modal");
+  }
+  const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+  ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.4f));
+  if (!ImGui::BeginPopupModal("##package_scan_modal", nullptr,
+                              ImGuiWindowFlags_AlwaysAutoResize)) {
+    return;
+  }
+  const PackageScanResult& result = core_->scan_result();
+  ImGui::TextUnformatted("เลือก Package เกมจากเครื่องนี้");
+  ImGui::TextColored(ui::vec4(ui::kTextDim), "พบ %d รายการ (เฉพาะ third-party)",
+                     static_cast<int>(result.packages.size()));
+  ImGui::Spacing();
+  ImGui::SetNextItemWidth(480.0f);
+  ImGui::InputTextWithHint("##package_scan_filter", "ค้นหา package...",
+                           package_scan_filter_, sizeof(package_scan_filter_));
+  ImGui::Spacing();
+
+  bool picked = false;
+  std::string chosen;
+  const bool has_third_party_foreground =
+      !result.foreground.empty() &&
+      std::find(result.packages.begin(), result.packages.end(), result.foreground) !=
+          result.packages.end();
+  if (has_third_party_foreground) {
+    const std::string label = "ใช้ตัวที่กำลังเปิดอยู่: " + result.foreground;
+    if (ImGui::Button((label + "##package_scan_fg").c_str())) {
+      chosen = result.foreground;
+      picked = true;
+    }
+    ImGui::Spacing();
+  }
+
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::vec4(ui::kSurfaceDark));
+  ImGui::PushStyleColor(ImGuiCol_Border, ui::vec4(ui::kBorder));
+  ImGui::BeginChild("##package_scan_list", ImVec2(480.0f, 260.0f), ImGuiChildFlags_Borders,
+                    ImGuiWindowFlags_None);
+  const std::string current = core_->setting_values()["package"];
+  const auto candidates =
+      package_scan_candidates(result.packages, current, result.foreground, package_scan_filter_);
+  if (candidates.empty()) {
+    ImGui::TextColored(ui::vec4(ui::kTextDim), "ไม่พบ package ที่ตรงกับคำค้นหา");
+  }
+  for (const auto& candidate : candidates) {
+    std::string label = candidate.name;
+    if (candidate.is_foreground) label += "  (กำลังเปิดอยู่)";
+    if (candidate.is_current) label += "  (ปัจจุบัน)";
+    if (ImGui::Selectable(label.c_str(), candidate.is_current)) {
+      chosen = candidate.name;
+      picked = true;
+    }
+  }
+  ImGui::EndChild();
+  ImGui::PopStyleColor(2);
+
+  ImGui::Spacing();
+  if (picked) {
+    core_->setting_values()["package"] = chosen;
+    ImGui::CloseCurrentPopup();
+  } else if (ImGui::Button("ปิด", ImVec2(100.0f, 0.0f)) ||
+             ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
 }
 
 }  // namespace gui

@@ -53,6 +53,21 @@ std::map<std::string, std::string> values_from_config(const Config& cfg);
 Config settings_from_values(const std::map<std::string, std::string>& values,
                             const Config& base = Config());
 
+// ---- package scan helpers
+
+struct PackageCandidate {
+  std::string name;
+  bool is_current = false;
+  bool is_foreground = false;
+};
+
+// Filters scanned packages by a case-insensitive substring query and orders
+// the foreground package first, then the currently configured package, then
+// the remaining names alphabetically.
+std::vector<PackageCandidate> package_scan_candidates(
+    const std::vector<std::string>& packages, const std::string& current_package,
+    const std::string& foreground_package, const std::string& query);
+
 // ---- accounts helpers (gui.py accounts tab / dialogs)
 
 struct AccountEditResult {

@@ -19,6 +19,7 @@ GUI (Dear ImGui + Win32 + D3D11), OCR และ Harvest mode
 | Phase 5 — GUI | เสร็จ (ImGui D3D11 5 แท็บ, workers) — **ไม่มี preview ภาพหน้าจอแล้ว** เพื่อลดทรัพยากรต่อหน้าต่าง |
 | Phase 6 — จูนความเร็ว | **เสร็จ** — auto socket ADB, batch matching + frame cache + preload, WinRT OCR default, foreground cache (พร้อมเปิด), `bench` + [`docs/phase6.md`](docs/phase6.md) |
 | Phase 7 — packaging | **เสร็จ** — `scripts\package.ps1` → `dist\hail-hydra-cpp-windows-x64.zip` (393 ไฟล์ ~7.1 MB, ตรวจไม่พบไฟล์ข้อมูลส่วนตัว/secrets, ทดสอบ unzip แล้วรันได้) |
+| Phase 8 — in-app update | **เสร็จ** — ปุ่มอัปเดตใน GUI ดึง GitHub Releases, ตรวจ SHA-256, สำรอง/rollback, เก็บข้อมูลผู้ใช้ครบ และรีสตาร์ทเอง (เวอร์ชัน `1.1.0`) |
 
 ### Phase 6 defaults / ผลลัพธ์สรุป
 
@@ -92,6 +93,55 @@ build Release → `sync-assets.ps1` (สร้าง `dist\config.json` ค่�
 หรือรัน `hail-hydra-gui.exe` / `hail-hydra.exe`) — ไม่มี `accounts.txt`, `accounts.json`,
 `state.json`, `logs\`, `screenshots\`, `status.json`, `worker.pid`, `stop.flag` อยู่ในแพ็กเกจ
 
+`package.ps1` ยังสร้าง `dist\update.json` (version/tag, SHA-256 และขนาดของ zip) และใส่
+`hail-hydra-updater.exe` (ตัวช่วยสลับไฟล์) ไว้ใน zip ด้วย — ทั้ง zip และ `update.json`
+ต้องอัปโหลดคู่กันทุก release เพื่อให้ปุ่มอัปเดตในโปรแกรมทำงาน
+
+### 5. เผยแพร่ release (สำหรับผู้ดูแล)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\publish-release.ps1 -Notes "สรุปการเปลี่ยนแปลง"
+```
+
+ต้องมี GitHub CLI (`gh`) และล็อกอินแล้ว (`gh auth login`) สคริปต์จะตรวจว่าโค้ดถูก commit/push
+ครบ, build + package, สร้าง draft release พร้อม zip และ `update.json`, แล้วจึง publish
+(release จะยังไม่โผล่เป็น latest จนกว่า asset ทั้งสองจะอัปโหลดเสร็จ)
+
+ถ้าไม่มี `gh` ให้ build + `scripts\package.ps1` เอง แล้วสร้าง GitHub Release (tag `v<version>`)
+แบบ draft และอัปโหลดทั้ง `dist\hail-hydra-cpp-windows-x64.zip` และ `dist\update.json`
+เข้า release เดียวกันก่อนกด Publish — ต้องเป็น release ล่าสุดที่ไม่ใช่ draft/prerelease
+
+ขั้นตอนปล่อยเวอร์ชันใหม่:
+
+1. แก้เลขเวอร์ชันที่ `cmake\Version.cmake` (เป็นแหล่งความจริงเดียว; ฝังใน exe และ `update.json`)
+2. commit + push ขึ้น `master`
+3. รัน `scripts\publish-release.ps1 -Notes "..."` (เลข tag จะเป็น `v<version>` อัตโนมัติ)
+
+การ push โค้ดเฉย ๆ ไม่ทำให้ผู้ใช้ได้รับอัปเดต — ต้อง publish release ทุกครั้ง
+และห้ามใช้ tag/เวอร์ชันซ้ำ
+
+## อัปเดตในโปรแกรม (In-app update)
+
+- ส่วนหัวของ GUI แสดงเวอร์ชันปัจจุบันและปุ่ม **ตรวจสอบอัปเดต / อัปเดต vX.Y.Z**
+  (แท็บ **เครื่องมือ → อัปเดตโปรแกรม** มีปุ่มและความคืบหน้าเช่นกัน)
+- โปรแกรมเช็ก `releases/latest/download/update.json` เงียบ ๆ ตอนเปิดและทุก 6 ชั่วโมง
+  (ไม่ติดตั้งเองจนกว่าผู้ใช้จะกดยืนยัน)
+- เมื่อยืนยัน: ดาวน์โหลด zip จาก GitHub Releases → ตรวจขนาด + SHA-256 → ตรวจรายการไฟล์ใน zip
+  → แตกไปที่ `%LOCALAPPDATA%\HailHydra\updates\<install-key>\` → หยุดบอท/harvest →
+  `hail-hydra-updater.exe` (รันจาก staging) สลับไฟล์พร้อมสำรองเดิมไว้ที่
+  `%LOCALAPPDATA%\HailHydra\backups\<install-key>\<เวลา>\` แล้วเปิด GUI ใหม่
+  ถ้าขั้นตอนใดล้มเหลวจะ rollback ไฟล์เดิมและเปิดเวอร์ชันเดิมกลับมา
+- **ข้อมูลผู้ใช้ไม่ถูกแตะ**: `config.json`, `accounts.txt`, `accounts.json`, `state.json`,
+  `modes\harvest\config.json`, `logs\`, `screenshots\`, `status.json`, `worker.pid`,
+  `stop.flag` และไฟล์อื่นนอกแพ็กเกจ คีย์ config ใหม่ใช้ค่า default อัตโนมัติ
+  ส่วน `templates\`, `assets\`, `bot\ocr.ps1`, exe และเอกสารจะอัปเดตตามแพ็กเกจ
+  (template ที่แก้เองจะถูกเขียนทับ แต่มีสำเนาเดิมใน backup)
+- อัปเดตเฉพาะโฟลเดอร์ที่กำลังรันอยู่ — หลาย instance ที่แยกโฟลเดอร์กันต้องกดอัปเดตแต่ละหน้าต่าง
+- ผู้ใช้เวอร์ชัน `1.0.0` (ก่อนมีปุ่มอัปเดต) ต้องติดตั้งเวอร์ชัน `1.1.0` ด้วยมือหนึ่งครั้ง
+  หลังจากนั้นจึงอัปเดตในแอปได้ตลอด
+- ไม่มี code signing: HTTPS + SHA-256 ป้องกันไฟล์เสีย/ถูกแก้ระหว่างดาวน์โหลด แต่ไม่ได้ป้องกัน
+  กรณีบัญชี GitHub ถูกยึด
+
 ## เปิดหลาย instance (แยกโฟลเดอร์เอง)
 
 Hail Hydra ไม่ได้แยก data dir ให้เอง — แต่ละ instance ให้ใช้ **โฟลเดอร์ของตัวเอง** (คัดลอกโฟลเดอร์ `hail-hydra` ที่แตกจาก zip แยกกัน เช่น `hail-hydra-0`, `hail-hydra-1`, ...) แล้วแก้ `config.json` ในแต่ละโฟลเดอร์:
@@ -120,15 +170,16 @@ Hail Hydra ไม่ได้แยก data dir ให้เอง — แต่
 ```
 CMakeLists.txt / CMakePresets.json / vcpkg.json
 cmake/                  helper: version, compiler flags, copy assets
-scripts/                bootstrap.ps1, build.ps1, sync-assets.ps1, package.ps1
-src/core/               paths, config, state, accounts, logging, utf8/json, time
+scripts/                bootstrap.ps1, build.ps1, sync-assets.ps1, package.ps1, publish-release.ps1
+src/core/               paths, config, state, accounts, logging, utf8/json, time, update (HTTP/SHA-256/zip/rules)
 src/device/             adb_client (socket), adb_process, mumu_device, foreground
 src/vision/             vision, template, match, matcher, annotate
 src/bot/                engine, constants, handlers\*
 src/ocr/                winrt_ocr, ocr_fallback, text normalize
 src/harvest/            logic, settings, items, paths, ipc, worker, pick
 src/cli/                main_cli.cpp -> hail-hydra.exe
-src/gui/                main_gui.cpp -> hail-hydra-gui.exe
+src/gui/                main_gui.cpp -> hail-hydra-gui.exe, gui_updater.* (in-app update)
+src/updater/            main_updater.cpp -> hail-hydra-updater.exe (apply helper)
 tests/                  doctest + CTest
 docs/                   baseline.md, phase6.md, phase6-bench.json, parity-deviations.md
 dist/                   (gitignored) ผล build + ข้อมูลรัน

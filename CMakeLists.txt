@@ -6,6 +6,7 @@ project(hail_hydra VERSION ${HAIL_HYDRA_VERSION} LANGUAGES CXX)
 if(NOT WIN32)
   message(FATAL_ERROR "Hail Hydra C++ targets Windows 10/11 x64 only.")
 endif()
+enable_language(RC)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerFlags)
@@ -26,6 +27,14 @@ configure_file(
   @ONLY
 )
 
+function(hail_hydra_add_version_resource target internal_name description)
+  set(HAIL_HYDRA_RC_NAME "${internal_name}")
+  set(HAIL_HYDRA_RC_DESCRIPTION "${description}")
+  set(rc_file "${HAIL_HYDRA_GENERATED_DIR}/version_${target}.rc")
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.rc.in" "${rc_file}" @ONLY)
+  target_sources(${target} PRIVATE "${rc_file}")
+endfunction()
+
 find_package(OpenCV CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
@@ -37,6 +46,7 @@ find_package(doctest CONFIG REQUIRED)
 # ---------------------------------------------------------------------------
 add_library(hail_hydra_core STATIC
   src/core/version.cpp
+  src/core/update.cpp
   src/core/utf8.cpp
   src/core/paths.cpp
   src/core/config.cpp
@@ -97,6 +107,8 @@ target_link_libraries(hail_hydra_core
     opencv_imgproc
     opencv_imgcodecs
     ws2_32
+    winhttp
+    bcrypt
     user32
     gdi32
     shell32
@@ -119,6 +131,7 @@ target_link_libraries(hail-hydra PRIVATE
   gdi32
 )
 hail_hydra_set_target_flags(hail-hydra)
+hail_hydra_add_version_resource(hail-hydra "hail-hydra" "Hail Hydra CLI")
 set_target_properties(hail-hydra PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/dist"
   OUTPUT_NAME "hail-hydra"
@@ -138,10 +151,13 @@ add_executable(hail-hydra-gui WIN32
   src/gui/d3d11.cpp
   src/gui/font.cpp
   src/gui/log_view.cpp
+  src/gui/gui_updater.cpp
 )
 target_link_libraries(hail-hydra-gui PRIVATE
   hail_hydra_core
   imgui::imgui
+  winhttp
+  bcrypt
   user32
   gdi32
   d3d11
@@ -152,9 +168,36 @@ target_link_libraries(hail-hydra-gui PRIVATE
   dwmapi
 )
 hail_hydra_set_target_flags(hail-hydra-gui)
+hail_hydra_add_version_resource(hail-hydra-gui "hail-hydra-gui" "Hail Hydra GUI")
 set_target_properties(hail-hydra-gui PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/dist"
   OUTPUT_NAME "hail-hydra-gui"
+)
+
+# ---------------------------------------------------------------------------
+# hail-hydra-updater.exe (standalone apply helper, run from staging)
+# ---------------------------------------------------------------------------
+add_executable(hail-hydra-updater WIN32
+  src/updater/main_updater.cpp
+)
+target_include_directories(hail-hydra-updater PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_definitions(hail-hydra-updater PRIVATE
+  NOMINMAX
+  WIN32_LEAN_AND_MEAN
+  UNICODE
+  _UNICODE
+)
+target_link_libraries(hail-hydra-updater PRIVATE
+  shell32
+  user32
+)
+hail_hydra_set_target_flags(hail-hydra-updater)
+hail_hydra_add_version_resource(hail-hydra-updater "hail-hydra-updater" "Hail Hydra Update Helper")
+set_target_properties(hail-hydra-updater PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/dist"
+  OUTPUT_NAME "hail-hydra-updater"
 )
 
 # ---------------------------------------------------------------------------

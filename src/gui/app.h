@@ -2,6 +2,7 @@
 
 #include "gui/d3d11.h"
 #include "gui/gui_core.h"
+#include "gui/gui_updater.h"
 #include "gui/harvest_controller.h"
 #include "gui/log_view.h"
 #include "gui/ui_common.h"
@@ -10,6 +11,7 @@
 
 #include <imgui.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -67,9 +69,18 @@ class GuiApp {
   void draw_account_modals();
   void draw_settings();
   void draw_settings_group(const std::string& group);
+  void draw_package_scan_modal();
   void draw_tools();
+  void draw_update_tools();
   void draw_harvest();
   void draw_harvest_grid();
+
+  // updater flow
+  void process_update_events();
+  void handle_update_click();
+  void check_update_manual();
+  void prompt_update_available(const UpdateSnapshot& snapshot);
+  void begin_update_apply();
 
   // shared widgets / helpers
   void group_begin(const char* id, const char* title, const ImVec2& size,
@@ -101,6 +112,16 @@ class GuiApp {
   std::unordered_map<std::string, std::unique_ptr<Texture>> harvest_icons_;
   int title_instance_ = -1;
 
+  // updater
+  std::unique_ptr<GuiUpdater> updater_;
+  std::uint64_t seen_update_revision_ = 0;
+  bool update_apply_started_ = false;
+  bool update_apply_after_download_ = false;
+  bool update_show_error_ = false;
+  bool update_show_up_to_date_ = false;
+  bool update_prompt_available_ = false;
+  double next_update_check_ = 0.0;
+
   // accounts tab UI state
   int selected_account_ = -1;
   bool account_editing_ = false;
@@ -110,6 +131,7 @@ class GuiApp {
   char account_note_buf_[512] = {};
   std::string account_form_error_;
   bool account_form_focus_ = false;
+  char package_scan_filter_[256] = {};
   bool open_account_popup_ = false;
   bool open_delete_popup_ = false;
   int delete_index_ = -1;

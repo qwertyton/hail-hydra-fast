@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -379,6 +380,35 @@ std::string settings_group_title(const std::string& group) {
   if (group == "adv") return "ขั้นสูง";
   if (group == "tuning") return "ตัวเลือกเสริม";
   return group;
+}
+
+std::vector<PackageCandidate> package_scan_candidates(
+    const std::vector<std::string>& packages, const std::string& current_package,
+    const std::string& foreground_package, const std::string& query) {
+  auto lower = [](const std::string& s) {
+    std::string out = s;
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+  };
+  const std::string q = lower(strip_ws_impl(query));
+  std::vector<PackageCandidate> out;
+  out.reserve(packages.size());
+  for (const auto& pkg : packages) {
+    if (pkg.empty()) continue;
+    if (!q.empty() && lower(pkg).find(q) == std::string::npos) continue;
+    out.push_back(PackageCandidate{pkg, pkg == current_package, pkg == foreground_package});
+  }
+  std::sort(out.begin(), out.end(), [](const PackageCandidate& a, const PackageCandidate& b) {
+    if (a.is_foreground != b.is_foreground) return a.is_foreground;
+    if (a.is_current != b.is_current) return a.is_current;
+    return a.name < b.name;
+  });
+  out.erase(std::unique(out.begin(), out.end(),
+                        [](const PackageCandidate& a, const PackageCandidate& b) {
+                          return a.name == b.name;
+                        }),
+            out.end());
+  return out;
 }
 
 const std::vector<std::string>& settings_left_groups() {

@@ -29,7 +29,7 @@ template matching) จาก Python/Tkinter/PyInstaller เป็น **C++20 nat
 - ไม่เพิ่มฟีเจอร์เกมใหม่ / ไม่แก้ logic การเล่นเกม
 - ไม่แก้โปรเจกต์ Python เดิม `D:\project\hail-hydra`
 - ไม่รองรับ OS อื่นนอกจาก Windows 10/11 x64
-- ไม่ทำ auto-update, code signing (อาจมีภายหลัง)
+- ไม่ทำ code signing (อาจมีภายหลัง); auto-update ผ่าน GitHub Releases เพิ่มภายหลังใน Phase 8
 
 ### 1.3 ข้อสรุปที่ล็อกแล้ว
 | หัวข้อ | ข้อสรุป |

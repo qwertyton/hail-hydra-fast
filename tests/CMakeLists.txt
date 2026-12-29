@@ -19,6 +19,7 @@
   test_harvest_cli.cpp
   test_gui_flow.cpp
   test_phase6.cpp
+  test_updater.cpp
 )
 
 target_link_libraries(hail_hydra_tests PRIVATE
@@ -29,7 +30,9 @@ target_link_libraries(hail_hydra_tests PRIVATE
 target_compile_definitions(hail_hydra_tests PRIVATE
   HAIL_HYDRA_TESTS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
   HAIL_HYDRA_DIST_DIR="${CMAKE_SOURCE_DIR}/dist"
+  HAIL_HYDRA_UPDATER_PATH="$<TARGET_FILE:hail-hydra-updater>"
 )
+add_dependencies(hail_hydra_tests hail-hydra-updater)
 
 target_compile_options(hail_hydra_tests PRIVATE
   $<$<CXX_COMPILER_ID:MSVC>:/wd4275>  # doctest/OpenCV headers are not ours

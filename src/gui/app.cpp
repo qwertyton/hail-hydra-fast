@@ -1,7 +1,9 @@
 #include "gui/app.h"
 
+#include "core/paths.h"
 #include "core/time_util.h"
 #include "core/utf8.h"
+#include "harvest/ipc.h"
 #include "harvest/items.h"
 
 #include <algorithm>
@@ -141,6 +143,8 @@ bool GuiApp::init() {
     }
   }
   start_time_ = now_sec();
+  updater_ = std::make_unique<GuiUpdater>(app_root());
+  next_update_check_ = start_time_ + 1.5;
   return true;
 }
 
@@ -155,6 +159,14 @@ void GuiApp::frame() {
   core_->poll_queue(dialogs_);
   core_->tick();
   core_->harvest().poll();
+  if (updater_ != nullptr && now_sec() >= next_update_check_) {
+    next_update_check_ = now_sec() + 6.0 * 3600.0;
+    const UpdateSnapshot st = updater_->snapshot();
+    if (st.can_update && (st.phase == UpdatePhase::Idle || st.phase == UpdatePhase::UpToDate)) {
+      updater_->check(false);
+    }
+  }
+  process_update_events();
   const int pending = core_->pending_tab();
   if (pending >= 0) {
     if (pending == 0) {
@@ -183,6 +195,11 @@ void GuiApp::frame() {
 
 void GuiApp::process_close() {
   if (!close_requested_ || quit_) return;
+  if (update_apply_started_) {
+    if (close_phase_ == 1 && core_->worker_alive() && now_sec() < close_deadline_) return;
+    finalize_shutdown();
+    return;
+  }
   if (close_phase_ == 0) {
     if (core_->worker_alive()) {
       if (core_->status() == GuiStatus::Running) {
@@ -230,6 +247,7 @@ void GuiApp::shutdown_final() {
     core_->harvest().shutdown();
     harvest_shutdown_done_ = true;
   }
+  if (updater_) updater_->shutdown();
   harvest_icons_.clear();
   logo_tex_.release();
   threads_detached_ = core_->detach_remaining_threads();
@@ -318,6 +336,7 @@ void GuiApp::draw_header() {
                      "บอท Ragnarok: The New World บน MuMu Player • task: quest");
   ImGui::EndGroup();
   ImGui::EndGroup();
+  const ImVec2 cursor_after_header = ImGui::GetCursorScreenPos();
 
   const BadgeStyle badge = bot_status_badge(core_->status() == GuiStatus::Running,
                                             core_->status() == GuiStatus::Stopping);
@@ -326,10 +345,86 @@ void GuiApp::draw_header() {
   const float bh = tsize.y + 14.0f;
   const ImVec2 bmin(right_x - bw, top_y + 4.0f);
   const ImVec2 bmax(right_x, bmin.y + bh);
+
+  if (updater_ != nullptr) {
+    const UpdateSnapshot us = updater_->snapshot();
+    std::string btn_label = "ตรวจสอบอัปเดต";
+    std::string btn_tip = "ตรวจสอบเวอร์ชันใหม่จาก GitHub Releases";
+    bool btn_enabled = us.can_update && !update_apply_started_;
+    bool btn_highlight = false;
+    if (!us.can_update) {
+      btn_label = us.update_in_progress ? "กำลังอัปเดต..." : "อัปเดต";
+      btn_tip = us.message;
+    } else if (update_apply_started_) {
+      btn_label = "กำลังอัปเดต...";
+      btn_enabled = false;
+      btn_tip = "กำลังปิดโปรแกรมเพื่อติดตั้งอัปเดต";
+    } else {
+      switch (us.phase) {
+        case UpdatePhase::Checking:
+          btn_label = "กำลังตรวจสอบ...";
+          btn_enabled = false;
+          break;
+        case UpdatePhase::Downloading: {
+          const int pct = static_cast<int>(us.progress * 100.0 + 0.5);
+          btn_label = "กำลังอัปเดต " + std::to_string(pct) + "%";
+          btn_enabled = false;
+          btn_tip = us.message;
+          break;
+        }
+        case UpdatePhase::Available:
+          btn_label = "อัปเดต v" + us.latest_version;
+          btn_highlight = true;
+          btn_tip = "ดาวน์โหลดและติดตั้งเวอร์ชัน " + us.latest_version;
+          break;
+        case UpdatePhase::Failed:
+          if (us.has_manifest) {
+            btn_label = "ลองอัปเดตอีกครั้ง";
+            btn_highlight = true;
+          }
+          btn_tip = us.message;
+          break;
+        case UpdatePhase::Ready:
+          btn_label = "ติดตั้งอัปเดต";
+          btn_highlight = true;
+          btn_tip = "ปิดโปรแกรม อัปเดต และเปิดใหม่";
+          break;
+        case UpdatePhase::Idle:
+        case UpdatePhase::UpToDate:
+        default:
+          break;
+      }
+    }
+
+    const float gap = 8.0f;
+    const float btn_w = ui::button_width(btn_label.c_str());
+    const float btn_x = bmin.x - gap - btn_w;
+    const std::string ver = "v" + us.current_version;
+    const float ver_w = ImGui::CalcTextSize(ver.c_str()).x;
+    const float ver_x = btn_x - 10.0f - ver_w;
+    ImGui::SetCursorScreenPos(ImVec2(ver_x, top_y + 8.0f));
+    ImGui::TextColored(ui::vec4(ui::kTextDim), "%s", ver.c_str());
+    ImGui::SetCursorScreenPos(ImVec2(btn_x, top_y + 1.0f));
+    const char* bg = btn_highlight ? "#b35c12" : ui::kBtnBg;
+    const char* hover = btn_highlight ? "#d9772a" : ui::kBtnActive;
+    const char* active = btn_highlight ? "#a3520f" : ui::kBtnPressed;
+    if (colored_button(btn_label.c_str(), ImVec2(0.0f, 0.0f), btn_enabled, bg, hover, active,
+                       ui::kBtnBg, "#ffffff") &&
+        btn_enabled) {
+      handle_update_click();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !btn_tip.empty()) {
+      ImGui::SetTooltip("%s", btn_tip.c_str());
+    }
+  }
+
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->AddRectFilled(bmin, bmax, ui::rgba(badge.bg_hex.c_str()), 2.0f);
   dl->AddText(ImVec2(bmin.x + 16.0f, bmin.y + 7.0f), ui::rgba(badge.fg_hex.c_str()),
               badge.label.c_str());
+  // The right-side controls above moved the cursor with SetCursorScreenPos;
+  // restore it so the tab bars on the left continue below the header.
+  ImGui::SetCursorScreenPos(cursor_after_header);
 }
 
 int GuiApp::current_sub() const { return active_mode_ == 0 ? quest_sub_ : harvest_sub_; }
@@ -478,6 +573,172 @@ void GuiApp::draw_root() {
   ImGui::End();
   ImGui::PopStyleColor();
   ImGui::PopStyleVar();
+}
+
+// ------------------------------------------------------------------ updater
+
+void GuiApp::process_update_events() {
+  if (!updater_) return;
+  const UpdateSnapshot st = updater_->snapshot();
+  if (st.revision == seen_update_revision_) return;
+  seen_update_revision_ = st.revision;
+  if (st.phase == UpdatePhase::Available) {
+    update_show_error_ = false;
+    update_show_up_to_date_ = false;
+    if (update_prompt_available_) {
+      update_prompt_available_ = false;
+      prompt_update_available(st);
+    }
+    return;
+  }
+  if (st.phase == UpdatePhase::Failed) {
+    const bool show = update_show_error_;
+    update_show_error_ = false;
+    update_show_up_to_date_ = false;
+    update_prompt_available_ = false;
+    update_apply_after_download_ = false;
+    if (show) dialogs_.error("อัปเดตโปรแกรม", st.message);
+    return;
+  }
+  if (st.phase == UpdatePhase::UpToDate) {
+    const bool show = update_show_up_to_date_;
+    update_show_error_ = false;
+    update_show_up_to_date_ = false;
+    update_prompt_available_ = false;
+    if (show) dialogs_.info("อัปเดตโปรแกรม", st.message);
+    return;
+  }
+  if (st.phase == UpdatePhase::Ready && update_apply_after_download_) {
+    update_show_error_ = false;
+    update_show_up_to_date_ = false;
+    update_prompt_available_ = false;
+    update_apply_after_download_ = false;
+    begin_update_apply();
+  }
+}
+
+void GuiApp::check_update_manual() {
+  if (!updater_ || update_apply_started_) return;
+  const UpdateSnapshot st = updater_->snapshot();
+  if (!st.can_update) return;
+  if (st.phase != UpdatePhase::Idle && st.phase != UpdatePhase::UpToDate &&
+      st.phase != UpdatePhase::Failed) {
+    return;
+  }
+  update_show_up_to_date_ = true;
+  update_show_error_ = true;
+  update_prompt_available_ = true;
+  updater_->check(true);
+}
+
+void GuiApp::prompt_update_available(const UpdateSnapshot& st) {
+  if (!updater_) return;
+  std::string notes = st.notes;
+  constexpr std::size_t kMaxNotes = 4000;
+  if (notes.size() > kMaxNotes) {
+    notes.resize(kMaxNotes);
+    notes += "\n...";
+  }
+  std::string message;
+  message += "มีเวอร์ชันใหม่พร้อมอัปเดต\n\n";
+  message += "เวอร์ชันปัจจุบัน: v" + st.current_version + "\n";
+  message += "เวอร์ชันใหม่: v" + st.latest_version + "\n\n";
+  if (!notes.empty()) {
+    message += "รายละเอียด:\n" + notes + "\n\n";
+  }
+  message +=
+      "เมื่อยืนยัน โปรแกรมจะดาวน์โหลดและตรวจสอบไฟล์ จากนั้นจะหยุดบอท/harvest "
+      "ปิดโปรแกรม อัปเดตไฟล์โปรแกรม และเปิดใหม่ให้อัตโนมัติ\n\n"
+      "ข้อมูลบัญชี config state log และรูปภาพจะไม่ถูกลบ\n\n"
+      "ดำเนินการต่อหรือไม่?";
+  if (!dialogs_.ask_yes_no("อัปเดตโปรแกรม", message)) return;
+  update_apply_after_download_ = true;
+  update_show_error_ = true;
+  update_show_up_to_date_ = false;
+  update_prompt_available_ = false;
+  if (!updater_->start_download()) {
+    update_apply_after_download_ = false;
+    update_show_error_ = false;
+    dialogs_.error("อัปเดตโปรแกรม", "ไม่สามารถเริ่มดาวน์โหลดอัปเดตได้");
+  }
+}
+
+void GuiApp::handle_update_click() {
+  if (!updater_ || update_apply_started_) return;
+  const UpdateSnapshot st = updater_->snapshot();
+  if (!st.can_update) return;
+  switch (st.phase) {
+    case UpdatePhase::Available:
+      prompt_update_available(st);
+      break;
+    case UpdatePhase::Ready:
+      begin_update_apply();
+      break;
+    case UpdatePhase::Failed:
+      if (st.has_manifest) {
+        update_apply_after_download_ = true;
+        update_show_error_ = true;
+        update_show_up_to_date_ = false;
+        update_prompt_available_ = false;
+        if (!updater_->start_download()) {
+          update_apply_after_download_ = false;
+          update_show_error_ = false;
+          dialogs_.error("อัปเดตโปรแกรม", "ไม่สามารถเริ่มดาวน์โหลดอัปเดตได้");
+        }
+      } else {
+        check_update_manual();
+      }
+      break;
+    case UpdatePhase::Idle:
+    case UpdatePhase::UpToDate:
+      check_update_manual();
+      break;
+    case UpdatePhase::Checking:
+    case UpdatePhase::Downloading:
+    default:
+      break;
+  }
+}
+
+void GuiApp::begin_update_apply() {
+  if (update_apply_started_ || !updater_) return;
+  const UpdateSnapshot st = updater_->snapshot();
+  if (st.phase != UpdatePhase::Ready || !st.can_update) return;
+  if (!core_->confirm_close_accounts(dialogs_)) return;
+
+  bool stop_bot = false;
+  if (core_->worker_alive() && core_->status() == GuiStatus::Running) {
+    if (!dialogs_.ask_yes_no(
+            "อัปเดตโปรแกรม",
+            "บอทกำลังทำงานอยู่ ต้องหยุดบอทก่อนปิดโปรแกรมเพื่อติดตั้งอัปเดต\n"
+            "ต้องการหยุดบอทและอัปเดตตอนนี้หรือไม่?")) {
+      return;
+    }
+    stop_bot = true;
+  }
+
+  DWORD worker_pid = 0;
+  const auto harvest_pid = read_pid(core_->harvest().paths().pid_file());
+  if (harvest_pid && pid_alive(harvest_pid)) {
+    worker_pid = static_cast<DWORD>(*harvest_pid);
+  }
+  std::string error;
+  if (!updater_->launch_helper(GetCurrentProcessId(), worker_pid, error)) {
+    dialogs_.error("อัปเดตไม่สำเร็จ", error);
+    return;
+  }
+
+  if (stop_bot) core_->on_stop();
+  update_apply_started_ = true;
+  close_requested_ = true;
+  if (core_->worker_alive()) {
+    close_phase_ = 1;
+    close_deadline_ = now_sec() + 8.0;
+    core_->set_phase_ui("กำลังหยุดก่อนอัปเดต...");
+  } else {
+    close_phase_ = 0;
+    finalize_shutdown();
+  }
 }
 
 }  // namespace gui

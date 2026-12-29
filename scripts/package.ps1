@@ -21,6 +21,7 @@
 param(
     [string]$Preset = 'windows-x64-release',
     [string]$AssetSource = 'D:\project\hail-hydra',
+    [string]$Notes = '',
     [switch]$SkipBuild,
     [switch]$SkipSync
 )
@@ -32,6 +33,20 @@ $Dist = Join-Path $RepoRoot 'dist'
 $StageRoot = Join-Path $Dist 'package'
 $AppDir = Join-Path $StageRoot 'hail-hydra'
 $ZipPath = Join-Path $Dist 'hail-hydra-cpp-windows-x64.zip'
+$ManifestPath = Join-Path $Dist 'update.json'
+$AssetName = 'hail-hydra-cpp-windows-x64.zip'
+
+function Get-AppVersion {
+    $file = Join-Path $RepoRoot 'cmake\Version.cmake'
+    $text = Get-Content -LiteralPath $file -Raw
+    $major = [regex]::Match($text, 'set\(HAIL_HYDRA_VERSION_MAJOR\s+(\d+)\)').Groups[1].Value
+    $minor = [regex]::Match($text, 'set\(HAIL_HYDRA_VERSION_MINOR\s+(\d+)\)').Groups[1].Value
+    $patch = [regex]::Match($text, 'set\(HAIL_HYDRA_VERSION_PATCH\s+(\d+)\)').Groups[1].Value
+    if (-not $major -or -not $minor -or -not $patch) {
+        throw 'Cannot read HAIL_HYDRA_VERSION_* from cmake\Version.cmake'
+    }
+    return "$major.$minor.$patch"
+}
 
 function Write-Step([string]$Message) {
     Write-Host "[package] $Message"
@@ -49,7 +64,7 @@ if (-not $SkipSync) {
     if ($LASTEXITCODE -ne 0) { throw "sync-assets failed ($LASTEXITCODE)" }
 }
 
-foreach ($required in @('hail-hydra.exe', 'hail-hydra-gui.exe', 'config.json', 'Run-Hail-Hydra.bat', 'bot\ocr.ps1', 'templates', 'assets', 'modes\harvest\config.json')) {
+foreach ($required in @('hail-hydra.exe', 'hail-hydra-gui.exe', 'hail-hydra-updater.exe', 'config.json', 'Run-Hail-Hydra.bat', 'bot\ocr.ps1', 'templates', 'assets', 'modes\harvest\config.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $Dist $required))) {
         throw "Missing required dist item: $required (run scripts\sync-assets.ps1)"
     }
@@ -95,6 +110,7 @@ function Copy-IfExists([string]$Rel, [string]$DestRel = '') {
 # Executables and launchers
 Copy-IfExists 'hail-hydra.exe'
 Copy-IfExists 'hail-hydra-gui.exe'
+Copy-IfExists 'hail-hydra-updater.exe'
 Copy-IfExists 'Run-Hail-Hydra.bat'
 Copy-IfExists 'README.md'
 Copy-IfExists 'config.json'
@@ -125,6 +141,26 @@ Write-Step 'Creating zip...'
 if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
 # Compress-Archive -Path <folder> stores the folder itself at the zip root.
 Compress-Archive -Path $AppDir -DestinationPath $ZipPath -CompressionLevel Optimal -Force
-$sizeMb = [math]::Round((Get-Item -LiteralPath $ZipPath).Length / 1MB, 1)
+$zipInfo = Get-Item -LiteralPath $ZipPath
+$sizeMb = [math]::Round($zipInfo.Length / 1MB, 1)
 $files = (Get-ChildItem -LiteralPath $AppDir -Recurse -File | Measure-Object).Count
+
+# update.json is uploaded next to the zip as a separate release asset. The
+# in-app updater reads releases/latest/download/update.json, so every release
+# MUST include this file with the SHA-256 of the exact zip being uploaded.
+$version = Get-AppVersion
+$sha256 = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$manifest = [ordered]@{
+    schema       = 1
+    version      = $version
+    tag          = "v$version"
+    asset        = $AssetName
+    sha256       = $sha256
+    size         = [int64]$zipInfo.Length
+    notes        = $Notes
+    published_at = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+}
+$manifestJson = ($manifest | ConvertTo-Json -Depth 4) + "`n"
+[System.IO.File]::WriteAllText($ManifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+Write-Step "Manifest ready: $ManifestPath (version $version, sha256 $sha256)"
 Write-Step "Package ready: $ZipPath ($files files, $sizeMb MB)"

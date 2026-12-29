@@ -260,6 +260,20 @@ class RealToolBackend final : public ToolBackend {
                   " -> " + path_to_utf8(path);
     return out;
   }
+
+  PackageScanResult scan_packages(const Config& cfg) override {
+    MumuDevice dev(cfg);
+    dev.connect(15.0);
+    PackageScanResult out;
+    out.packages = dev.list_packages(true);
+    try {
+      out.foreground = dev.foreground_package();
+    } catch (const DeviceError&) {
+      out.foreground.clear();
+    }
+    out.ok = true;
+    return out;
+  }
 };
 
 }  // namespace

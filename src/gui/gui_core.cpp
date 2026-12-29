@@ -83,6 +83,7 @@ GuiCore::~GuiCore() {
   logger_.clear_sinks();
   if (worker_thread_.joinable()) worker_thread_.join();
   if (tool_thread_.joinable()) tool_thread_.join();
+  if (scan_thread_.joinable()) scan_thread_.join();
 }
 
 HarvestController& GuiCore::harvest() { return *harvest_; }
@@ -143,6 +144,24 @@ void GuiCore::poll_queue(DialogHost& dialogs) {
       case EventKind::ToolDone:
         on_tool_done(dialogs, ev.label, ev.outcome);
         break;
+      case EventKind::ScanDone: {
+        if (scan_thread_.joinable() && scan_thread_.get_id() != std::this_thread::get_id()) {
+          scan_thread_.join();
+        }
+        scan_thread_ = std::jthread();
+        scan_busy_ = false;
+        scan_result_ = std::move(ev.scan);
+        if (scan_result_.ok) {
+          logger_.info("bot.gui", "สแกน package: สำเร็จ (" +
+                                      std::to_string(scan_result_.packages.size()) +
+                                      " รายการ)");
+          scan_result_ready_ = true;
+        } else {
+          logger_.error("bot.gui", "สแกน package: ไม่สำเร็จ — " + scan_result_.message);
+          dialogs.error("สแกน package ไม่สำเร็จ", scan_result_.message);
+        }
+        break;
+      }
       case EventKind::NotepadClosed:
         if (!accounts_dirty_) load_accounts_from_disk(dialogs, true);
         break;
@@ -170,7 +189,7 @@ std::string GuiCore::elapsed_text() const {
 
 void GuiCore::start_bot(const Config& cfg, std::optional<int> max_cycles,
                         std::optional<int> switch_index) {
-  if (status_ != GuiStatus::Idle || tool_busy_) return;
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) return;
   status_ = GuiStatus::Running;
   run_started_ = now_sec();
   auto cancel = std::make_shared<std::atomic<bool>>(false);
@@ -210,7 +229,7 @@ void GuiCore::start_bot(const Config& cfg, std::optional<int> max_cycles,
 }
 
 void GuiCore::on_start(DialogHost& dialogs) {
-  if (status_ != GuiStatus::Idle || tool_busy_) return;
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) return;
   if (!ensure_accounts_saved(dialogs)) return;
   if (all_accounts_are_examples(accounts_)) {
     if (!dialogs.ask_yes_no("ดูเหมือนข้อมูลตัวอย่าง",
@@ -284,7 +303,7 @@ void GuiCore::after_accounts_changed() {
 }
 
 bool GuiCore::can_edit_accounts(DialogHost& dialogs) {
-  if (status_ != GuiStatus::Idle || tool_busy_) {
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) {
     dialogs.info("บอทกำลังทำงาน", "หยุดบอทก่อนแก้ไขรายชื่อบัญชี");
     return false;
   }
@@ -341,12 +360,12 @@ bool GuiCore::save_accounts_disk(DialogHost& dialogs) {
 }
 
 bool GuiCore::on_account_save(DialogHost& dialogs) {
-  if (status_ != GuiStatus::Idle || tool_busy_) return false;
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) return false;
   return save_accounts_disk(dialogs);
 }
 
 void GuiCore::on_account_reload(DialogHost& dialogs) {
-  if (status_ != GuiStatus::Idle || tool_busy_) return;
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) return;
   if (accounts_dirty_ &&
       !dialogs.ask_yes_no("ยืนยัน",
                           "มีการแก้ไขรายชื่อบัญชีที่ยังไม่บันทึก — โหลดใหม่จะทิ้งการแก้ไข "
@@ -541,7 +560,7 @@ void GuiCore::fill_settings_fields(const Config& cfg) {
 }
 
 void GuiCore::on_settings_save(DialogHost& dialogs) {
-  if (status_ != GuiStatus::Idle || tool_busy_) return;
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) return;
   Config cfg;
   try {
     const Config base = Config::load();
@@ -564,7 +583,7 @@ void GuiCore::on_settings_save(DialogHost& dialogs) {
 }
 
 void GuiCore::on_settings_reset(DialogHost& dialogs) {
-  if (status_ != GuiStatus::Idle || tool_busy_) return;
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) return;
   if (!dialogs.ask_yes_no("ยืนยัน",
                           "ตั้งค่าทั้งหมดในหน้าจอกลับเป็นค่าเริ่มต้น?\n"
                           "(ยังไม่ถูกบันทึกลง config.json จนกว่าจะกด 'บันทึกการตั้งค่า')")) {
@@ -574,11 +593,48 @@ void GuiCore::on_settings_reset(DialogHost& dialogs) {
   settings_status_ = "ตั้งเป็นค่าเริ่มต้นในหน้าจอแล้ว — ยังไม่บันทึก";
 }
 
+// ------------------------------------------------------------------ package scan
+
+void GuiCore::on_scan_packages(DialogHost& dialogs) {
+  if (!scan_packages_enabled()) return;
+  Config cfg;
+  try {
+    const Config base = Config::load();
+    cfg = settings_from_values(setting_values_, base);
+  } catch (const std::exception& e) {
+    dialogs.error("สแกน package ไม่สำเร็จ", e.what());
+    return;
+  }
+  scan_busy_ = true;
+  scan_result_ = PackageScanResult{};
+  scan_result_ready_ = false;
+  logger_.info("bot.gui", "เริ่ม: สแกน package ...");
+  auto self = shared_from_this();
+  scan_thread_ = std::jthread([self, cfg]() {
+    PackageScanResult result;
+    try {
+      result = self->tool_backend_->scan_packages(cfg);
+    } catch (const std::exception& e) {
+      result = PackageScanResult{};
+      result.ok = false;
+      result.message = exception_message(e);
+    } catch (...) {
+      result = PackageScanResult{};
+      result.ok = false;
+      result.message = "unknown error";
+    }
+    GuiEvent ev;
+    ev.kind = EventKind::ScanDone;
+    ev.scan = std::move(result);
+    self->push_event(std::move(ev));
+  });
+}
+
 // ------------------------------------------------------------------ tools
 
 void GuiCore::start_tool(const std::string& label,
                          std::function<ToolOutcome(Logger& logger)> fn) {
-  if (status_ != GuiStatus::Idle || tool_busy_) return;
+  if (status_ != GuiStatus::Idle || tool_busy_ || scan_busy_) return;
   tool_busy_ = true;
   logger_.info("bot.gui", "เริ่ม: " + label + " ...");
   auto self = shared_from_this();
@@ -817,6 +873,14 @@ bool GuiCore::detach_remaining_threads() {
       leaked = true;
     } else {
       tool_thread_.join();
+    }
+  }
+  if (scan_thread_.joinable()) {
+    if (scan_busy_) {
+      scan_thread_.detach();
+      leaked = true;
+    } else {
+      scan_thread_.join();
     }
   }
   stop_notepad_threads();

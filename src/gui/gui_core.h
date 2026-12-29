@@ -43,6 +43,13 @@ struct ToolOutcome {
   std::string message;
 };
 
+struct PackageScanResult {
+  bool ok = false;
+  std::vector<std::string> packages;
+  std::string foreground;
+  std::string message;
+};
+
 // Wrapper around a running bot (RagnarokBot in production, fake in tests).
 class IBotControl {
  public:
@@ -75,6 +82,7 @@ class ToolBackend {
   virtual ToolOutcome launch(const Config& cfg) = 0;
   virtual ToolOutcome start_game(const Config& cfg) = 0;
   virtual ToolOutcome screenshot(const Config& cfg, Logger& logger) = 0;
+  virtual PackageScanResult scan_packages(const Config& cfg) = 0;
 };
 
 std::shared_ptr<BotRunBackend> make_real_bot_backend();
@@ -103,7 +111,8 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   // ---- status / controls ----
   GuiStatus status() const { return status_; }
   bool tool_busy() const { return tool_busy_; }
-  bool free() const { return status_ == GuiStatus::Idle && !tool_busy_; }
+  bool scan_busy() const { return scan_busy_; }
+  bool free() const { return status_ == GuiStatus::Idle && !tool_busy_ && !scan_busy_; }
   bool worker_alive() const { return worker_running_.load(); }
   void set_phase_ui(const std::string& phase) { phase_ = phase; }
   const std::string& phase() const { return phase_; }
@@ -169,6 +178,13 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   void on_settings_save(DialogHost& dialogs);
   void on_settings_reset(DialogHost& dialogs);
 
+  // ---- package scan ----
+  bool scan_packages_enabled() const { return free(); }
+  const PackageScanResult& scan_result() const { return scan_result_; }
+  bool scan_result_ready() const { return scan_result_ready_; }
+  void consume_scan_result() { scan_result_ready_ = false; }
+  void on_scan_packages(DialogHost& dialogs);
+
   // ---- tools ----
   void on_tool_info(DialogHost& dialogs);
   void on_tool_launch(DialogHost& dialogs);
@@ -192,13 +208,14 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   bool detach_remaining_threads();
 
  private:
-  enum class EventKind { Log, Phase, Error, Finished, ToolDone, NotepadClosed };
+  enum class EventKind { Log, Phase, Error, Finished, ToolDone, ScanDone, NotepadClosed };
   struct GuiEvent {
     EventKind kind = EventKind::Log;
     LogLevel level = LogLevel::Info;
     std::string text;
     std::string label;
     ToolOutcome outcome;
+    PackageScanResult scan;
   };
 
   void push_event(GuiEvent event);
@@ -230,10 +247,14 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   std::atomic<bool> worker_running_{false};
   std::jthread worker_thread_;
   std::jthread tool_thread_;
+  std::jthread scan_thread_;
   std::vector<std::jthread> notepad_threads_;
 
   GuiStatus status_ = GuiStatus::Idle;
   bool tool_busy_ = false;
+  bool scan_busy_ = false;
+  PackageScanResult scan_result_;
+  bool scan_result_ready_ = false;
   std::optional<double> run_started_;
   double last_tick_time_ = 0.0;
   std::string phase_ = "พร้อมเริ่ม";
