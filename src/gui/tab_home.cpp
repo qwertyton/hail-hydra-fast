@@ -16,7 +16,6 @@ void GuiApp::draw_home() {
                     ImGuiWindowFlags_None);
   ImGui::PopStyleVar();
   {
-    const bool free = core_->free();
     // ---- ควบคุมบอท
     group_begin("home_ctl_group", "ควบคุมบอท", ImVec2(0.0f, group_height(4, 14.0f)));
     if (colored_button("▶  เริ่มบอท", ImVec2(150.0f, 38.0f), core_->start_enabled(),
@@ -28,15 +27,6 @@ void GuiApp::draw_home() {
                        ui::kRedActive, "#a51e1f", ui::kRedOff, "#ffffff")) {
       core_->on_stop();
     }
-    ImGui::SameLine(0.0f, 18.0f);
-    ImGui::BeginDisabled(!free);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("task:");
-    ImGui::SameLine();
-    if (ImGui::RadioButton("quest", core_->task() == "quest")) core_->set_task("quest");
-    ImGui::SameLine();
-    if (ImGui::RadioButton("farm", core_->task() == "farm")) core_->set_task("farm");
-    ImGui::EndDisabled();
 
     ImGui::BeginDisabled(!core_->run_mode_enabled());
     if (ImGui::RadioButton("รันต่อเนื่องจนกว่าจะกดหยุด", core_->run_mode() == "continuous")) {
@@ -57,7 +47,7 @@ void GuiApp::draw_home() {
 
     ImGui::PushStyleColor(ImGuiCol_Text, ui::vec4(ui::kTextDim));
     ImGui::TextWrapped("%s",
-                       "task: quest • บอทจะเริ่มจากบัญชีแรกที่ยังไม่เสร็จ (ดู state.json) "
+                       "โหมด Quest • บอทจะเริ่มจากบัญชีแรกที่ยังไม่เสร็จ (ดู state.json) "
                        "• เตรียม MuMu ให้พร้อมก่อนกดเริ่ม");
     ImGui::PopStyleColor();
     group_end();

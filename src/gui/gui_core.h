@@ -133,8 +133,6 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   void set_run_mode(const std::string& mode) { run_mode_ = mode; }
   const std::string& cycles_text() const { return cycles_text_; }
   void set_cycles_text(const std::string& text) { cycles_text_ = text; }
-  const std::string& task() const { return task_; }
-  void set_task(const std::string& task) { task_ = task; }
 
   void on_start(DialogHost& dialogs);
   void on_stop();
@@ -246,7 +244,6 @@ class GuiCore : public std::enable_shared_from_this<GuiCore> {
   std::map<std::string, std::string> setting_values_;
   std::string run_mode_ = "continuous";
   std::string cycles_text_ = "1";
-  std::string task_ = "quest";
 
   std::vector<Account> accounts_;
   std::filesystem::path accounts_path_;

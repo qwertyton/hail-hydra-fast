@@ -1,5 +1,5 @@
 // Port of RagnarokBot engine core from bot/automation.py:
-// constructor/state, task_quest, task_farm, run_loop, restart/stuck checks.
+// constructor/state, task_quest, run_loop, restart/stuck checks.
 
 #include "bot/engine.h"
 
@@ -307,7 +307,7 @@ void RagnarokBot::task_quest(std::optional<int> max_cycles) {
     // 1.25) เห็นเควส [ไกด์] บนแผงเควสหน้าเกม -> เปิดหน้าเควสเพื่อไปปิดการติดตาม (ไม่เลื่อนหา)
     if (handle_quest_guide_hud(screen)) continue;
 
-    // 1.3) หน้าเควส: ปิดการติดตามเควส "แนวทางการเล่น" (แท็บการเดินทาง) + เควส [ไกด์] (แท็บไกด์) ที่มองเห็น
+    // 1.3) หน้าเควส: ปิดการติดตามเควสทุกแถวที่มองเห็นในแท็บ "การเดินทาง" + เควส [ไกด์] (แท็บไกด์)
     if (handle_quest_guide_tracking(screen)) continue;
 
     // 1.5) สิ่งที่ต้องคลิกก่อนเสมอ (แตะเพื่อข้าม / รูปมือแนะนำ / ป็อปอัป)
@@ -414,51 +414,9 @@ void RagnarokBot::task_quest(std::optional<int> max_cycles) {
   log_info(fmt("จบ task_quest (วนไป %d รอบ)", cycle - (exceeded ? 1 : 0)));
 }
 
-void RagnarokBot::task_farm(std::optional<int> max_cycles) {
-  // ตัวอย่าง loop ฟาร์ม — แก้ชื่อ template/ขั้นตอนให้ตรงกับเกมจริง
-  int cycle = 0;
-  while (running.load()) {
-    if (!ensure_game_foreground()) continue;
-    cv::Mat screen = grab();
-    if (!_is_landscape(screen)) {
-      sleep_plain(0.5);
-      continue;
-    }
-    cycle += 1;
-    if (max_cycles && *max_cycles != 0 && cycle > *max_cycles) break;
-
-    // 1) ปิดป็อปอัป/ของรางวัลก่อน
-    if (handle_popups(screen)) continue;
-
-    // 1.5) ตัวละครตาย -> กลับไปยังจุดบันทึก
-    if (handle_death_screen(screen)) continue;
-
-    // 2) เปิด Auto Battle ถ้ายังไม่เปิด
-    auto m = find_any(screen, {"auto_battle_off"});
-    if (m) {
-      tap(*m);
-      sleep_human(1.0, 2.0);
-      continue;
-    }
-
-    // 3) กดสกิล/เก็บของเมื่อเจอปุ่มที่พร้อมกด
-    m = find_any(screen, {"skill_ready", "loot_pickup"});
-    if (m) {
-      tap(*m);
-      continue;
-    }
-
-    // 4) ไม่มีอะไรต้องทำ -> รอรอบถัดไป
-    sleep_plain(1.0);
-  }
-
-  const bool exceeded = max_cycles && *max_cycles != 0 && cycle > *max_cycles;
-  log_info(fmt("จบ task_farm (วนไป %d รอบ)", cycle - (exceeded ? 1 : 0)));
-}
-
 void RagnarokBot::run_loop(const std::string& task, std::optional<int> max_cycles) {
-  if (task != "quest" && task != "farm") {
-    throw std::invalid_argument("ไม่มี task '" + task + "' — มีให้เลือก: quest, farm");
+  if (task != "quest") {
+    throw std::invalid_argument("ไม่มี task '" + task + "' — รองรับเฉพาะ: quest");
   }
   if (_stop_requested.load()) {
     log_info("ได้รับคำสั่งหยุดก่อนเริ่ม — ไม่เริ่มทำงาน");
@@ -476,11 +434,7 @@ void RagnarokBot::run_loop(const std::string& task, std::optional<int> max_cycle
   try {
     while (running.load()) {
       try {
-        if (task == "quest") {
-          task_quest(max_cycles);
-        } else {
-          task_farm(max_cycles);
-        }
+        task_quest(max_cycles);
         break;
       } catch (const DeviceError& e) {
         // ADB/MuMu หลุดชั่วคราว (เช่น input service ยังไม่พร้อม) -> ต่อใหม่แล้วเล่นต่อ ไม่ให้บอทตาย

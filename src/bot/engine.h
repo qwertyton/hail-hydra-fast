@@ -267,7 +267,6 @@ class RagnarokBot {
   // ---- stuck check / tasks ----
   bool _check_stuck(const cv::Mat& screen);
   void task_quest(std::optional<int> max_cycles = std::nullopt);
-  void task_farm(std::optional<int> max_cycles = std::nullopt);
   void run_loop(const std::string& task = "quest",
                 std::optional<int> max_cycles = std::nullopt);
 

@@ -321,7 +321,7 @@ void GuiApp::draw_header() {
 }
 
 void GuiApp::switch_tab(int tab) {
-  if (active_tab_ == 1 && tab != 1 && core_->accounts_dirty()) {
+  if (active_tab_ == 2 && tab != 2 && core_->accounts_dirty()) {
     if (!dialogs_.ask_yes_no(
             "บัญชียังไม่บันทึก",
             "มีการแก้ไขรายชื่อบัญชีที่ยังไม่บันทึก — ต้องการออกจากแท็บ 'บัญชี' หรือไม่?")) {
@@ -332,7 +332,7 @@ void GuiApp::switch_tab(int tab) {
 }
 
 void GuiApp::draw_tab_bar() {
-  static const char* kTabs[] = {"หน้าหลัก", "บัญชี", "ตั้งค่า", "เครื่องมือ", "Harvest"};
+  static const char* kTabs[] = {"Quest", "Harvest", "บัญชี", "ตั้งค่า", "เครื่องมือ"};
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16.0f, 7.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, 0.0f));
   for (int i = 0; i < 5; ++i) {
@@ -391,7 +391,7 @@ void GuiApp::draw_root() {
   ImGui::Spacing();
   const float avail_h = ImGui::GetContentRegionAvail().y;
   const float spacing = ImGui::GetStyle().ItemSpacing.y;
-  const float log_h = active_tab_ == 4 ? 88.0f
+  const float log_h = active_tab_ == 1 ? 88.0f
                                        : std::clamp(avail_h * 0.22f, 130.0f, 170.0f);
   const float content_h = std::max(120.0f, avail_h - log_h - spacing * 2.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
@@ -403,16 +403,16 @@ void GuiApp::draw_root() {
       draw_home();
       break;
     case 1:
-      draw_accounts();
+      draw_harvest();
       break;
     case 2:
-      draw_settings();
+      draw_accounts();
       break;
     case 3:
-      draw_tools();
+      draw_settings();
       break;
     case 4:
-      draw_harvest();
+      draw_tools();
       break;
     default:
       break;

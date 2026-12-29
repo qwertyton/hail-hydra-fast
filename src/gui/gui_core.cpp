@@ -178,7 +178,7 @@ void GuiCore::start_bot(const Config& cfg, std::optional<int> max_cycles,
   phase_ = "กำลังเตรียมเริ่ม...";
   auto self = shared_from_this();
   auto backend = bot_backend_;
-  const std::string task = task_;
+  const std::string task = "quest";
   worker_running_.store(true);
   worker_thread_ = std::jthread(
       [self, backend, cfg, task, max_cycles, switch_index, cancel]() {
@@ -232,7 +232,7 @@ void GuiCore::on_start(DialogHost& dialogs) {
     const Config cfg = Config::load();
     const std::string cycles_text =
         max_cycles ? (std::to_string(*max_cycles) + " รอบ") : std::string("รันต่อเนื่อง");
-    logger_.info("bot.gui", "เริ่มบอท (task " + task_ + ", " + cycles_text + ")");
+    logger_.info("bot.gui", "เริ่มบอท (task quest, " + cycles_text + ")");
     start_bot(cfg, max_cycles, std::nullopt);
   } catch (const std::exception& e) {
     dialogs.error("เริ่มบอทไม่สำเร็จ", e.what());
@@ -518,7 +518,7 @@ bool GuiCore::ensure_accounts_saved(DialogHost& dialogs) {
     dialogs.warning("ยังไม่มีรายชื่อบัญชี",
                     "ยังไม่มีบัญชีในรายการ\nไปที่แท็บ 'บัญชี' เพื่อเพิ่มบัญชี "
                     "หรือกด 'เปิดใน Notepad' แล้วแก้ไขไฟล์ จากนั้นกด 'โหลดใหม่'");
-    pending_tab_ = 1;  // Accounts tab
+    pending_tab_ = 2;  // Accounts tab
     return false;
   }
   return true;

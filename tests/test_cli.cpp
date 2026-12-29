@@ -83,6 +83,13 @@ TEST_CASE("CLI: help and usage errors") {
   CHECK(contains(run_help.stdout_data, "usage: hail-hydra run"));
   CHECK(contains(run_help.stdout_data, "--task TASK"));
   CHECK(contains(run_help.stdout_data, "--cycles CYCLES"));
+  CHECK_FALSE(contains(run_help.stdout_data, "farm"));
+
+  // farm mode was removed: rejected as a usage error before touching any device.
+  auto farm_task = sb.run({"run", "--task", "farm"});
+  CHECK(farm_task.exit_code == 2);
+  CHECK(contains(farm_task.stderr_data, "invalid choice"));
+  CHECK(contains(farm_task.stderr_data, "quest"));
 
   auto switch_help = sb.run({"switch", "--help"});
   CHECK(switch_help.exit_code == 0);

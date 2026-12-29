@@ -38,6 +38,9 @@ TEST_CASE("automation engine: task_quest checks handlers in SPEC order") {
   RagnarokBot* raw = bot.get();
   device.on_tap = [raw](int, int) { raw->request_stop(); };
 
+  // farm mode was removed; only quest is accepted.
+  CHECK_THROWS_AS(bot->run_loop("farm"), std::invalid_argument);
+
   bot->run_loop("quest");
 
   REQUIRE(device.taps.size() == 1);

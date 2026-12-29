@@ -391,7 +391,7 @@ void print_command_help(const std::string& cmd) {
   else if (cmd == "reset-state") std::printf("usage: hail-hydra reset-state [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n\nรีเซ็ต state ทั้งหมด (ลบ state.json) ให้เริ่มใหม่ที่บัญชีแรก — หยุดบอทก่อนใช้\n");
   else if (cmd == "clean") std::printf("usage: hail-hydra clean [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                               [--max MAX] [--days DAYS]\n\nลบภาพเก่าใน screenshots/ (ตามจำนวน/อายุที่กำหนด)\n\noptions:\n  --max MAX          เก็บภาพใหม่สุดไม่เกินกี่ไฟล์ (ค่าเริ่มต้นจาก config: 200)\n  --days DAYS        ลบภาพที่เก่ากว่ากี่วัน (0 = ไม่จำกัดอายุ)\n");
   else if (cmd == "switch") std::printf("usage: hail-hydra switch [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                                [--index INDEX] [--cycles CYCLES]\n\nสลับไปบัญชีถัดไปใน accounts.txt\n\noptions:\n  --index INDEX      index ใน accounts.txt ที่ต้องการสลับไป (เริ่มที่ 0)\n  --cycles CYCLES    วนบอทต่อหลังล็อกอินกี่รอบ (0 = ไม่จำกัด)\n");
-  else if (cmd == "run") std::printf("usage: hail-hydra run [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                             [--task TASK] [--cycles CYCLES]\n\nเริ่มบอท (Ctrl+C เพื่อหยุด)\n\noptions:\n  --task TASK        ชื่องาน: quest = เดินเควสออโต้ (ค่าเริ่มต้น), farm = ตัวอย่างฟาร์ม\n  --cycles CYCLES    วนกี่รอบ (0 = ไม่จำกัด)\n");
+  else if (cmd == "run") std::printf("usage: hail-hydra run [-h] [--instance INSTANCE] [--port PORT] [--wait WAIT]\n                             [--task TASK] [--cycles CYCLES]\n\nเริ่มบอท (Ctrl+C เพื่อหยุด)\n\noptions:\n  --task TASK        ชื่องาน: quest = เดินเควสออโต้ (ค่าเริ่มต้น; รองรับเฉพาะ quest)\n  --cycles CYCLES    วนกี่รอบ (0 = ไม่จำกัด)\n");
   else if (cmd == "harvest-worker") std::printf("usage: hail-hydra harvest-worker [-h] [--instance INSTANCE] [--adb-port ADB_PORT]\n                                 [--item ITEM] [--max-cycles MAX_CYCLES]\n                                 [--continuous] [--config CONFIG] [--dry-run]\n\nHail Hydra — Harvest worker (separate process)\n");
   else if (cmd == "harvest-pick") std::printf("usage: hail-hydra harvest-pick [-h] [--instance INSTANCE] [--source SOURCE]\n                               [--roi ROI] name\n\nแคป/ครอป template ของโหมด Harvest\n");
   else if (cmd == "bench") std::printf("usage: hail-hydra bench [-h] [--runs N] [--json] [--source PATH]\n                            [--serial SERIAL]\n\nPhase 6 microbenchmarks (dev-only): ADB transport, vision, OCR\n\noptions:\n  --runs N        จำนวนรอบ (ค่าเริ่มต้น 30)\n  --json          พิมพ์ผลเป็น JSON\n  --source PATH   ภาพหน้าจอสำหรับ benchmark vision\n  --serial SERIAL ADB serial ของอุปกรณ์\n");
@@ -924,7 +924,12 @@ int cmd_run(const CommandContext& ctx) {
   if (common.help) { print_command_help("run"); return 0; }
   ensure_positional_count(parsed, 0, "");
   std::string task = "quest";
-  if (auto it = parsed.values.find("--task"); it != parsed.values.end()) task = it->second;
+  if (auto it = parsed.values.find("--task"); it != parsed.values.end()) {
+    task = it->second;
+    if (task != "quest") {
+      throw UsageError("argument --task: invalid choice: '" + task + "' (choose from 'quest')");
+    }
+  }
   int cycles = 0;
   if (auto it = parsed.values.find("--cycles"); it != parsed.values.end()) {
     cycles = parse_int_arg(it->second, "--cycles");

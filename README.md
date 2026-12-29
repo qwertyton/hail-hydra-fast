@@ -107,6 +107,7 @@ Hail Hydra ไม่ได้แยก data dir ให้เอง — แต่
 
 - แต่ละโฟลเดอร์มี `accounts.txt`, `state.json`, `logs\`, `screenshots\`, `modes\harvest\` แยกอิสระ
 - เปิด `hail-hydra-gui.exe` (หรือ `Run-Hail-Hydra.bat`) ในแต่ละโฟลเดอร์ — ชื่อหน้าต่างแสดง `Hail Hydra - Instance N` ตามค่า `instance` ใน `config.json`
+- แท็บของ GUI: **Quest | Harvest | บัญชี | ตั้งค่า | เครื่องมือ** — แท็บ Quest คือบอทเดินเควส (ใช้ `config.json` ของโฟลเดอร์นั้น), แท็บ Harvest คือ harvest worker แยกโปรเซส/คอนฟิก (`modes\harvest\config.json`) ทำงานอิสระจาก Quest; ไม่มีโหมด `farm` แล้ว (CLI `run --task quest` อย่างเดียว)
 - GUI ไม่มี preview ภาพหน้าจอแล้ว (ลด RAM/GPU/CPU ต่อหน้าต่าง); ใช้ปุ่ม "แคปหน้าจอ" ในแท็บเครื่องมือเพื่อบันทึกไฟล์ภาพ
 - OpenCV ภายในถูกตั้งเป็น single-thread (`cv::setNumThreads(1)`) ดังนั้นจำนวนเธรด match ต่อโปรเซส = `match_threads` เท่านั้น; หน้าต่างที่ minimize จะหยุด render
 - คำแนะนำสำหรับ 4+ จอ: `match_threads = 2` ต่อจอ (รวม ~8 เธรด match บน CPU 12 เธรด) และตั้ง MuMu แต่ละจอ ~2 cores / 2–3 GB / 30 FPS
