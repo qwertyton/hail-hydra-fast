@@ -20,6 +20,7 @@ HarvestPaths HarvestPaths::default_paths() {
 
 std::filesystem::path HarvestPaths::config() const { return root / L"config.json"; }
 std::filesystem::path HarvestPaths::status() const { return root / L"status.json"; }
+std::filesystem::path HarvestPaths::state() const { return root / L"state.json"; }
 std::filesystem::path HarvestPaths::stop_flag() const { return root / L"stop.flag"; }
 std::filesystem::path HarvestPaths::pid_file() const { return root / L"worker.pid"; }
 std::filesystem::path HarvestPaths::templates() const { return root / L"templates"; }

@@ -13,6 +13,7 @@ struct HarvestPaths {
 
   std::filesystem::path config() const;
   std::filesystem::path status() const;
+  std::filesystem::path state() const;
   std::filesystem::path stop_flag() const;
   std::filesystem::path pid_file() const;
   std::filesystem::path templates() const;

@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -152,8 +153,19 @@ class RagnarokBot {
   std::function<void(double)> sleep_plain_override;
 
   // ---- persistent state ----
+  // Empty paths keep Quest defaults (root state.json / accounts.*). Harvest
+  // worker points these at modes/harvest so login state/accounts stay isolated.
+  void set_storage_paths(std::filesystem::path state_file, std::filesystem::path accounts_dir);
   Json _load_state();
   Json _save_state(const Json& changes);
+  std::vector<Account> _load_accounts();
+
+  // ---- Harvest login (reuses the Quest title/login/char-select handlers) ----
+  bool is_login_screen(const cv::Mat& screen);
+  // Returns true immediately when the current screen is not a login screen;
+  // otherwise logs in with the active storage's accounts/state until char
+  // select completes. On failure returns false and fills `error` if provided.
+  bool task_login(std::function<bool()> stop_check = {}, std::string* error = nullptr);
 
   // ---- helpers ----
   cv::Mat grab();
@@ -282,6 +294,10 @@ class RagnarokBot {
 
   std::mt19937 rng_;
   std::uint32_t rng_seed_ = 0;
+
+  std::filesystem::path state_file_path_;
+  std::filesystem::path accounts_dir_path_;
+  void load_persistent_fields();
 
   std::unique_ptr<IBotDevice> owned_device_;
   std::unique_ptr<IBotVision> owned_vision_;

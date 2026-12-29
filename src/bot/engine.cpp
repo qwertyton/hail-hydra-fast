@@ -143,7 +143,11 @@ void RagnarokBot::init_after_deps(std::uint32_t rng_seed) {
     rng_seed_ = rng_seed;
   }
   rng_.seed(rng_seed_);
+  load_persistent_fields();
+  _stuck_since = now_sec();
+}
 
+void RagnarokBot::load_persistent_fields() {
   const Json st = _load_state();
   _class2_done_pending = json_truthy(st["class2_pending"]);
   _switch_phase.reset();
@@ -154,7 +158,7 @@ void RagnarokBot::init_after_deps(std::uint32_t rng_seed) {
   _login_target.reset();
   if (_switch_phase) {
     try {
-      const auto accounts = load_accounts();
+      const auto accounts = _load_accounts();
       const Json& idx_v = st["target_index"];
       if (!idx_v.is_null()) {
         const int idx = json_to_int(idx_v);
@@ -166,14 +170,34 @@ void RagnarokBot::init_after_deps(std::uint32_t rng_seed) {
       // Python: except (FileNotFoundError, ValueError): pass
     }
   }
-  _stuck_since = now_sec();
 }
 
 // ------------------------------------------------------------------ persistent state
 
-Json RagnarokBot::_load_state() { return load_state(); }
+void RagnarokBot::set_storage_paths(std::filesystem::path state_file,
+                                    std::filesystem::path accounts_dir) {
+  state_file_path_ = std::move(state_file);
+  accounts_dir_path_ = std::move(accounts_dir);
+  _login_submit_guard_until = 0.0;
+  _login_submit_attempts = 0;
+  _title_wait = 0;
+  load_persistent_fields();
+}
 
-Json RagnarokBot::_save_state(const Json& changes) { return update_state(changes); }
+Json RagnarokBot::_load_state() {
+  return load_state(state_file_path_);
+}
+
+Json RagnarokBot::_save_state(const Json& changes) {
+  return update_state(changes, state_file_path_);
+}
+
+std::vector<Account> RagnarokBot::_load_accounts() {
+  if (!accounts_dir_path_.empty()) {
+    return load_accounts(resolve_accounts_path_in(accounts_dir_path_));
+  }
+  return load_accounts();
+}
 
 // ------------------------------------------------------------------ restart / stuck
 

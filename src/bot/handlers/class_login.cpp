@@ -399,7 +399,7 @@ bool RagnarokBot::start_account_switch(std::optional<int> target_index,
   // เริ่มสลับไปบัญชีถัดไปใน accounts.txt (ข้ามบัญชีที่เปลี่ยน Class 2 เสร็จแล้ว) แล้วรีสตาร์ทเกม
   std::vector<Account> accounts;
   try {
-    accounts = load_accounts();
+    accounts = _load_accounts();
   } catch (const std::exception& e) {
     log_error(fmt("สลับบัญชีไม่ได้: %s", e.what()));
     return false;
@@ -480,7 +480,7 @@ void RagnarokBot::_do_login_inputs(const cv::Mat& screen) {
   std::optional<Account> acc = _login_target;
   if (!acc) {
     try {
-      const auto accounts = load_accounts();
+      const auto accounts = _load_accounts();
       const Json st = _load_state();
       const Json& idx_v = st["target_index"];
       if (!idx_v.is_null()) {
@@ -803,6 +803,104 @@ bool RagnarokBot::handle_class_check(const cv::Mat& screen) {
   tap_at(CHAR_INFO_OPEN_POINT[0], CHAR_INFO_OPEN_POINT[1], "รูปโปรไฟล์ (เปิดข้อมูลตัวละคร)");
   sleep_human(0.8, 1.4);
   return true;
+}
+
+bool RagnarokBot::is_login_screen(const cv::Mat& screen) {
+  if (screen.empty()) return false;
+  if (detect_login_layout(screen).has_value()) return true;
+  const std::vector<std::string> login_names = {
+      TITLE_TAP_TEMPLATE,          TITLE_ACCOUNT_TEMPLATE,
+      SERVER_SELECT_TITLE_TEMPLATE, ACCOUNT_SWITCH_TEMPLATE,
+      LOGIN_WINDOW_TEMPLATE,       CHAR_SELECT_TITLE_TEMPLATE,
+      CHAR_CONTINUE_TEMPLATE,      CHAR_CREATE_TITLE_TEMPLATE,
+      CHAR_START_TEMPLATE,         LOGOUT_CONFIRM_BTN_TEMPLATE,
+      SETTINGS_BACK_LOGIN_ROW_TEMPLATE,
+  };
+  return find_any(screen, login_names).has_value();
+}
+
+bool RagnarokBot::task_login(std::function<bool()> stop_check, std::string* error) {
+  auto fail = [&](const std::string& message) {
+    log_error(message);
+    if (error) *error = message;
+    return false;
+  };
+
+  const double deadline = now_sec() + 180.0;
+  bool login_started = false;
+  for (;;) {
+    if (stop_check && stop_check()) {
+      if (error) *error = "หยุดก่อนเข้าสู่ระบบ Harvest";
+      return false;
+    }
+    if (_stop_requested.load()) {
+      if (error) *error = "หยุดก่อนเข้าสู่ระบบ Harvest";
+      return false;
+    }
+    if (now_sec() > deadline) {
+      return fail("หมดเวลารอเข้าสู่ระบบ Harvest");
+    }
+    if (!ensure_game_foreground()) {
+      sleep_plain(0.5);
+      continue;
+    }
+    cv::Mat screen = grab();
+    if (!_is_landscape(screen)) {
+      sleep_plain(0.5);
+      continue;
+    }
+
+    if (!login_started) {
+      if (!is_login_screen(screen)) return true;
+      std::vector<Account> accounts;
+      try {
+        accounts = _load_accounts();
+      } catch (const std::exception& e) {
+        return fail(std::string("โหลดบัญชี Harvest ไม่สำเร็จ: ") + e.what());
+      }
+      if (accounts.empty()) {
+        return fail("ไม่พบบัญชี Harvest — เพิ่มบัญชีในแท็บ Accounts ของโหมด Harvest");
+      }
+      const Json st = _load_state();
+      int target = -1;
+      const std::string cur_id = json_truthy_str_or_empty(st["current_id"]);
+      if (!cur_id.empty()) {
+        for (int i = 0; i < static_cast<int>(accounts.size()); ++i) {
+          if (accounts[static_cast<size_t>(i)].id == cur_id) {
+            target = i;
+            break;
+          }
+        }
+      }
+      if (target < 0) {
+        const int idx = json_to_int(st["current_index"]);
+        if (idx >= 0 && idx < static_cast<int>(accounts.size())) target = idx;
+      }
+      if (target < 0) target = 0;
+      if (!start_account_switch(target, "harvest_login")) {
+        return fail("เริ่มล็อกอิน Harvest ไม่สำเร็จ: ตรวจสอบไฟล์บัญชี Harvest");
+      }
+      login_started = true;
+      sleep_plain(0.3);
+      continue;
+    }
+
+    if (!_switch_phase.has_value()) {
+      log_info("เข้าสู่ระบบ Harvest สำเร็จ");
+      return true;
+    }
+    bool acted = false;
+    if (_switch_phase && *_switch_phase == "goto_login") {
+      acted = handle_return_to_login(screen);
+    }
+    if (!acted) acted = handle_login_flow(screen);
+    if (!acted) acted = handle_popups(screen, {}, true).has_value();
+    if (!_switch_phase.has_value()) {
+      log_info("เข้าสู่ระบบ Harvest สำเร็จ");
+      return true;
+    }
+    if (!acted) sleep_plain(0.5);
+  }
 }
 
 bool RagnarokBot::handle_login_flow(const cv::Mat& screen) {

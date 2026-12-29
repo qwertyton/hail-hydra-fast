@@ -316,6 +316,7 @@ TEST_CASE("HarvestPaths under/default/ensure_dirs") {
   CHECK(paths.root == tmp.path / "modes" / "harvest");
   CHECK(paths.config() == paths.root / "config.json");
   CHECK(paths.status() == paths.root / "status.json");
+  CHECK(paths.state() == paths.root / "state.json");
   CHECK(paths.stop_flag() == paths.root / "stop.flag");
   CHECK(paths.pid_file() == paths.root / "worker.pid");
   CHECK(paths.templates() == paths.root / "templates");

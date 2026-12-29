@@ -1,5 +1,6 @@
 #include "harvest/worker.h"
 
+#include "bot/engine.h"
 #include "core/config.h"
 #include "core/logging.h"
 #include "core/paths.h"
@@ -408,6 +409,7 @@ int worker_main(const std::vector<std::string>& argv) {
   std::unique_ptr<MumuHarvestDevice> device_adapter;
   std::unique_ptr<VisionHarvestAdapter> base_adapter;
   std::unique_ptr<VisionHarvestAdapter> harvest_adapter;
+  std::unique_ptr<RagnarokBot> login_bot;
   std::unique_ptr<HarvestBot> bot;
 
   int exit_code = 0;
@@ -432,34 +434,59 @@ int worker_main(const std::vector<std::string>& argv) {
     base_adapter = std::make_unique<VisionHarvestAdapter>(*base_vision);
     harvest_adapter = std::make_unique<VisionHarvestAdapter>(*harvest_vision);
 
-    // Python quirk preserved (worker.py passes status.update as status_cb, but
-    // _StatusWriter.update only accepts **kwargs; HarvestBot._emit calls it
-    // positionally with a dict, which raises TypeError and is swallowed by
-    // _emit's `except Exception: pass`). Harvest events therefore never reach
-    // status.json in Python, and we intentionally mirror that here.
-    StatusCallback rejecting_status_cb = [](const Json&) {
-      throw std::runtime_error("_StatusWriter.update() takes 1 positional argument but 2 were given");
-    };
-    bot = std::make_unique<HarvestBot>(*device_adapter, *base_adapter, *base_cfg,
-                                       *harvest_adapter, hcfg, rejecting_status_cb);
-    std::optional<int> max_cycles;
-    if (!hcfg.continuous) max_cycles = std::max(1, hcfg.max_cycles);
+    // Login with Harvest-owned accounts/state just like Quest before starting
+    // to harvest. If the game is already in-game this is a no-op.
     {
       Json changes = Json::object();
-      changes["state"] = "running";
-      changes["message"] = "เริ่มเก็บเกี่ยว: " + item->label;
-      changes["cycles"] = 0;
+      changes["state"] = "connecting";
+      changes["message"] = "กำลังตรวจสอบ/เข้าสู่ระบบ Harvest...";
       status.update(changes);
     }
-    const int cycles =
-        bot->task_harvest(max_cycles, [&paths]() { return stop_requested(paths); });
-    final_message = "จบการทำงาน (กดเริ่มเก็บเกี่ยว " + std::to_string(cycles) + " ครั้ง)";
-    {
-      Json changes = Json::object();
-      changes["state"] = "stopped";
-      changes["message"] = final_message;
-      changes["cycles"] = cycles;
-      status.update(changes);
+    login_bot = std::make_unique<RagnarokBot>(*dev, *base_vision, *base_cfg, log, 0);
+    login_bot->set_storage_paths(paths.state(), paths.root);
+    std::string login_error;
+    const bool login_ok = login_bot->task_login(
+        [&paths]() { return stop_requested(paths); }, &login_error);
+    bool proceed_harvest = login_ok;
+    if (!login_ok) {
+      if (!stop_requested(paths)) {
+        throw std::runtime_error("login Harvest ไม่สำเร็จ: " +
+                                 (login_error.empty() ? std::string("unknown error") : login_error));
+      }
+      final_message = "หยุดแล้ว (ระหว่างเข้าสู่ระบบ)";
+      proceed_harvest = false;
+    }
+
+    if (proceed_harvest) {
+      // Python quirk preserved (worker.py passes status.update as status_cb, but
+      // _StatusWriter.update only accepts **kwargs; HarvestBot._emit calls it
+      // positionally with a dict, which raises TypeError and is swallowed by
+      // _emit's `except Exception: pass`). Harvest events therefore never reach
+      // status.json in Python, and we intentionally mirror that here.
+      StatusCallback rejecting_status_cb = [](const Json&) {
+        throw std::runtime_error("_StatusWriter.update() takes 1 positional argument but 2 were given");
+      };
+      bot = std::make_unique<HarvestBot>(*device_adapter, *base_adapter, *base_cfg,
+                                         *harvest_adapter, hcfg, rejecting_status_cb);
+      std::optional<int> max_cycles;
+      if (!hcfg.continuous) max_cycles = std::max(1, hcfg.max_cycles);
+      {
+        Json changes = Json::object();
+        changes["state"] = "running";
+        changes["message"] = "เริ่มเก็บเกี่ยว: " + item->label;
+        changes["cycles"] = 0;
+        status.update(changes);
+      }
+      const int cycles =
+          bot->task_harvest(max_cycles, [&paths]() { return stop_requested(paths); });
+      final_message = "จบการทำงาน (กดเริ่มเก็บเกี่ยว " + std::to_string(cycles) + " ครั้ง)";
+      {
+        Json changes = Json::object();
+        changes["state"] = "stopped";
+        changes["message"] = final_message;
+        changes["cycles"] = cycles;
+        status.update(changes);
+      }
     }
   } catch (const DeviceError& e) {
     exit_code = 1;
