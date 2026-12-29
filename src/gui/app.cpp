@@ -546,10 +546,13 @@ void GuiApp::draw_root() {
   const float avail_h = ImGui::GetContentRegionAvail().y;
   const float spacing = ImGui::GetStyle().ItemSpacing.y;
   const int sub = current_sub();
-  const bool harvest_main = active_mode_ == 1 && sub == 0;
-  const float log_h = harvest_main ? 88.0f
-                                   : std::clamp(avail_h * 0.22f, 130.0f, 170.0f);
-  const float content_h = std::max(120.0f, avail_h - log_h - spacing * 2.0f);
+  // แท็บ Harvest มี log ของตัวเองอยู่แล้ว (และไม่ควรแสดง log Quest ปนมา)
+  const bool show_quest_log = active_mode_ == 0;
+  const float log_h =
+      show_quest_log ? std::clamp(avail_h * 0.22f, 130.0f, 170.0f) : 0.0f;
+  const float content_h = show_quest_log
+                              ? std::max(120.0f, avail_h - log_h - spacing * 2.0f)
+                              : std::max(120.0f, avail_h);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(2.0f, 2.0f));
   ImGui::BeginChild("tab_content", ImVec2(0.0f, content_h), ImGuiChildFlags_None,
                     ImGuiWindowFlags_None);
@@ -568,8 +571,10 @@ void GuiApp::draw_root() {
     draw_tools();
   }
   ImGui::EndChild();
-  ImGui::Spacing();
-  draw_log_strip(log_h);
+  if (show_quest_log) {
+    ImGui::Spacing();
+    draw_log_strip(log_h);
+  }
   ImGui::End();
   ImGui::PopStyleColor();
   ImGui::PopStyleVar();
