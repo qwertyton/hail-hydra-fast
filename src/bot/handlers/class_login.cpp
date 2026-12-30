@@ -394,6 +394,26 @@ void RagnarokBot::_on_class2_done() {
       "Class 2 (Bard) เสร็จสมบูรณ์สำหรับบัญชี '%s' -> เริ่มขั้นตอนเปลี่ยน id");
 }
 
+void RagnarokBot::mark_current_account_done(const std::string& last_screen) {
+  const Json st = _load_state();
+  const std::string cur = json_truthy_str_or_empty(st["current_id"]);
+  if (cur.empty()) return;
+  Json done = st["done_ids"].is_array() ? st["done_ids"] : Json::array();
+  bool exists = false;
+  for (const auto& item : done) {
+    if (json_py_str(item) == cur) {
+      exists = true;
+      break;
+    }
+  }
+  if (!exists) done.push_back(cur);
+  Json changes = Json::object();
+  changes["done_ids"] = done;
+  if (!last_screen.empty()) changes["last_screen"] = last_screen;
+  _save_state(changes);
+  log_info(fmt("บันทึกบัญชี '%s' ว่าเก็บเกี่ยวเสร็จแล้ว", cur.c_str()));
+}
+
 bool RagnarokBot::start_account_switch(std::optional<int> target_index,
                                        const std::string& reason) {
   // เริ่มสลับไปบัญชีถัดไปใน accounts.txt (ข้ามบัญชีที่เปลี่ยน Class 2 เสร็จแล้ว) แล้วรีสตาร์ทเกม
@@ -453,6 +473,7 @@ bool RagnarokBot::start_account_switch(std::optional<int> target_index,
   _login_submit_guard_until = 0.0;
   _login_submit_attempts = 0;
   _title_wait = 0;
+  _return_login_menu_guard_until = 0.0;
   _class_check_stage.reset();
   _class_check_waits = 0;
   _class_check_misses = 0;
@@ -545,6 +566,7 @@ void RagnarokBot::_finish_account_switch() {
   _login_submit_guard_until = 0.0;
   _login_submit_attempts = 0;
   _title_wait = 0;
+  _return_login_menu_guard_until = 0.0;
   _class_check_stage.reset();
   _class_check_waits = 0;
   _class_check_misses = 0;
@@ -827,7 +849,11 @@ bool RagnarokBot::task_login(std::function<bool()> stop_check, std::string* erro
   };
 
   const double deadline = now_sec() + 180.0;
-  bool login_started = false;
+  // If a switch was just initiated (e.g. Harvest vitality exhausted ->
+  // start_account_switch), resume the active login switch instead of
+  // returning early just because the current screen is still in-game.
+  bool login_started = _switch_phase.has_value();
+  bool first_run_checked = false;
   for (;;) {
     if (stop_check && stop_check()) {
       if (error) *error = "หยุดก่อนเข้าสู่ระบบ Harvest";
@@ -851,6 +877,26 @@ bool RagnarokBot::task_login(std::function<bool()> stop_check, std::string* erro
     }
 
     if (!login_started) {
+      if (!first_run_checked && !_switch_phase.has_value()) {
+        first_run_checked = true;
+        const Json st_first = _load_state();
+        if (json_to_int(st_first["current_index"]) < 0) {
+          std::vector<Account> accounts_first;
+          try {
+            accounts_first = _load_accounts();
+          } catch (...) {
+          }
+          if (!accounts_first.empty()) {
+            log_info("เริ่มรายการ login list: เริ่มที่บัญชี #1 (id แรกของ accounts.txt)");
+            if (!start_account_switch(0, "first_run")) {
+              return fail("เริ่มล็อกอิน Harvest ไม่สำเร็จ: ตรวจสอบไฟล์บัญชี Harvest");
+            }
+            login_started = true;
+            sleep_plain(0.3);
+            continue;
+          }
+        }
+      }
       if (!is_login_screen(screen)) return true;
       std::vector<Account> accounts;
       try {
@@ -893,8 +939,13 @@ bool RagnarokBot::task_login(std::function<bool()> stop_check, std::string* erro
     if (_switch_phase && *_switch_phase == "goto_login") {
       acted = handle_return_to_login(screen);
     }
+    // Close notice/event popups before login handling, but only after
+    // handle_return_to_login had a chance to accept logout_confirm_btn
+    // (its X also matches popup_close).
+    if (!acted && handle_popups(screen, {}, true).has_value()) {
+      acted = true;
+    }
     if (!acted) acted = handle_login_flow(screen);
-    if (!acted) acted = handle_popups(screen, {}, true).has_value();
     if (!_switch_phase.has_value()) {
       log_info("เข้าสู่ระบบ Harvest สำเร็จ");
       return true;
@@ -1068,10 +1119,17 @@ bool RagnarokBot::handle_return_to_login(const cv::Mat& screen) {
     return true;
   }
   // 3) แผงเมนู ≡ -> กดปุ่ม "ตั้งค่า" มุมขวาล่าง
+  const double now = now_sec();
+  const bool menu_guard = now < _return_login_menu_guard_until;
   m = _find(screen, MENU_SETTINGS_BTN_TEMPLATE);
   if (m) {
+    if (menu_guard) {
+      sleep_plain(0.5);
+      return true;
+    }
     log_info("กลับหน้าล็อกอิน: กดปุ่ม 'ตั้งค่า' ในเมนู");
     tap(*m);
+    _return_login_menu_guard_until = now + 2.0;
     sleep_human(1.0, 1.8);
     return true;
   }
@@ -1089,12 +1147,26 @@ bool RagnarokBot::handle_return_to_login(const cv::Mat& screen) {
   popup_names.push_back("tap_to_skip");
   popup_names.push_back("tap_to_skip2");
   if (find_any(screen, popup_names)) return false;
-  // 6) ยังอยู่ในเกมปกติ -> เปิดเมนู ≡
+  // 6) ยังอยู่ในเกมปกติ -> เปิดเมนู ≡ (guard กันแทปซ้ำ/สลับเปิด-ปิดระหว่าง animation)
   m = _find(screen, MENU_OPEN_BTN_TEMPLATE);
   if (m) {
+    if (menu_guard) {
+      sleep_plain(0.5);
+      return true;
+    }
     log_info("กลับหน้าล็อกอิน: เปิดเมนู ≡");
     tap(*m);
+    _return_login_menu_guard_until = now + 2.0;
     sleep_human(1.0, 1.8);
+    return true;
+  }
+  // 6.5) If a sub-screen such as Life Jobs is still open, close it with the
+  // top-left back arrow so the logout menu can be reached.
+  m = _find(screen, GENERIC_BACK_ARROW_TEMPLATE);
+  if (m) {
+    log_info("กลับหน้าล็อกอิน: ปิดหน้าปัจจุบันด้วยปุ่มย้อนกลับ");
+    tap(*m);
+    sleep_human(0.8, 1.5);
     return true;
   }
   bool needs_menu = has_quest_tracker(screen);
@@ -1102,8 +1174,13 @@ bool RagnarokBot::handle_return_to_login(const cv::Mat& screen) {
     needs_menu = find_any(screen, INTERACT_TEMPLATES).has_value();
   }
   if (needs_menu) {
+    if (menu_guard) {
+      sleep_plain(0.5);
+      return true;
+    }
     log_info("กลับหน้าล็อกอิน: เปิดเมนู ≡ (จุดคงที่)");
     tap_at(MENU_OPEN_BTN_FALLBACK_POINT[0], MENU_OPEN_BTN_FALLBACK_POINT[1], "เปิดเมนู ≡");
+    _return_login_menu_guard_until = now + 2.0;
     sleep_human(1.0, 1.8);
     return true;
   }

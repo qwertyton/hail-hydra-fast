@@ -3,7 +3,9 @@
 #include "core/utf8.h"
 
 #include <windows.h>
+#include <share.h>
 
+#include <cstdio>
 #include <ctime>
 
 namespace hail_hydra {
@@ -31,8 +33,8 @@ void Logger::configure_file(const std::filesystem::path& file, bool echo_console
     file_ = nullptr;
   }
   ensure_parent_dir(file);
-  FILE* fh = nullptr;
-  if (_wfopen_s(&fh, file.wstring().c_str(), L"ab") == 0) {
+  FILE* fh = _wfsopen(file.wstring().c_str(), L"ab", _SH_DENYNO);
+  if (fh != nullptr) {
     file_ = fh;
   }
   echo_console_ = echo_console;

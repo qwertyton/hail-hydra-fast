@@ -69,6 +69,63 @@ TEST_CASE("template health: login/char/title templates match their real screens"
             .has_value());
 }
 
+TEST_CASE("template health: gather_prompt golden frame matches multiple item labels") {
+  const std::filesystem::path harvest_templates =
+      testbot::dist_templates().parent_path() / "modes" / "harvest" / "templates";
+  Vision vis(harvest_templates, 0.82);
+
+  const cv::Mat white_herb = load_shot("gather_prompt_white_herb.png");
+  auto white_match = vis.find(white_herb, "nav/gather_prompt");
+  REQUIRE(white_match.has_value());
+  CHECK(white_match->score >= 0.85);
+
+  const cv::Mat green_herb = load_shot("harvest_after_confirm.png");
+  auto green_match = vis.find(green_herb, "nav/gather_prompt");
+  REQUIRE(green_match.has_value());
+  CHECK(green_match->score >= 0.85);
+}
+
+TEST_CASE("template health: gather label glyph matching identifies the selected item") {
+  const std::filesystem::path harvest_templates =
+      testbot::dist_templates().parent_path() / "modes" / "harvest" / "templates";
+  Vision vis(harvest_templates, 0.82);
+
+  const cv::Mat white_herb = load_shot("gather_prompt_white_herb.png");
+  auto white_frame = vis.find(white_herb, "nav/gather_prompt");
+  REQUIRE(white_frame.has_value());
+  Vision::Region white_region{white_frame->x + 10, white_frame->y, white_frame->x + 60,
+                              white_frame->y + 46};
+  const double white_as_h2 =
+      vis.glyph_error(white_herb, "label_icons/collect/herb_02", white_region);
+  const double white_as_h1 =
+      vis.glyph_error(white_herb, "label_icons/collect/herb_01", white_region);
+  CHECK(white_as_h2 < 45.0);
+  CHECK(white_as_h1 > 55.0);
+
+  const cv::Mat green_herb = load_shot("harvest_after_confirm.png");
+  auto green_frame = vis.find(green_herb, "nav/gather_prompt");
+  REQUIRE(green_frame.has_value());
+  Vision::Region green_region{green_frame->x + 10, green_frame->y, green_frame->x + 60,
+                              green_frame->y + 46};
+  const double green_as_h1 =
+      vis.glyph_error(green_herb, "label_icons/collect/herb_01", green_region);
+  const double green_as_h2 =
+      vis.glyph_error(green_herb, "label_icons/collect/herb_02", green_region);
+  CHECK(green_as_h1 < 40.0);
+  CHECK(green_as_h2 > 55.0);
+
+  // Snow-scene label: golden frame score is ~0.81 (threshold lowered to 0.75)
+  // and glyph verification must still pick herb_01 (not herb_02).
+  const cv::Mat snow_herb = load_shot("gather_prompt_snow_herb.png");
+  auto snow_match = vis.find(snow_herb, "nav/gather_prompt");
+  REQUIRE(snow_match.has_value());
+  CHECK(snow_match->score >= 0.75);
+  Vision::Region snow_region{snow_match->x + 10, snow_match->y, snow_match->x + 60,
+                             snow_match->y + 46};
+  CHECK(vis.glyph_error(snow_herb, "label_icons/collect/herb_01", snow_region) < 35.0);
+  CHECK(vis.glyph_error(snow_herb, "label_icons/collect/herb_02", snow_region) > 45.0);
+}
+
 TEST_CASE("template health: templates do not false-positive on other screens") {
   Vision vis(testbot::dist_templates(), 0.82);
 

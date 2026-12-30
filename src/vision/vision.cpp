@@ -647,6 +647,89 @@ std::optional<Match> Vision::find(const cv::Mat& screen, const std::string& name
   return find_impl(screen, name, threshold, region, true);
 }
 
+std::optional<Match> Vision::find_scaled(const cv::Mat& screen, const std::string& name,
+                                        double scale, std::optional<double> threshold,
+                                        std::optional<Region> region) {
+  const TemplateInfo& base = load(name);
+  const double thr = effective_threshold(base, threshold);
+  if (!region) region = base.region;
+
+  TemplateInfo tpl = base;
+  if (scale > 0.0 && std::abs(scale - 1.0) > 1e-6) {
+    const int nw = std::max(1, static_cast<int>(std::lround(base.w * scale)));
+    const int nh = std::max(1, static_cast<int>(std::lround(base.h * scale)));
+    cv::Mat resized;
+    cv::resize(base.img, resized, cv::Size(nw, nh), 0.0, 0.0, cv::INTER_AREA);
+    tpl.img = resized;
+    if (!base.mask.empty()) {
+      cv::Mat mask;
+      cv::resize(base.mask, mask, cv::Size(nw, nh), 0.0, 0.0, cv::INTER_NEAREST);
+      tpl.mask = mask;
+    }
+    tpl.w = nw;
+    tpl.h = nh;
+  }
+
+  const MatchMap mm = match_map(screen, tpl, region);
+  if (mm.res.empty()) return std::nullopt;
+  double min_val = 0.0;
+  double max_val = 0.0;
+  cv::Point min_loc;
+  cv::Point max_loc;
+  cv::minMaxLoc(mm.res, &min_val, &max_val, &min_loc, &max_loc);
+  if (max_val < thr) return std::nullopt;
+  return Match{name, max_val, mm.ox + max_loc.x, mm.oy + max_loc.y, mm.tw, mm.th};
+}
+
+double Vision::glyph_error(const cv::Mat& screen, const std::string& name,
+                           std::optional<Region> region) {
+  constexpr double kLargeError = 1e9;
+  if (screen.empty() || screen.type() != CV_8UC3) return kLargeError;
+  const TemplateInfo& tpl = load(name);
+  if (tpl.img.empty() || tpl.mask.empty() || tpl.img.type() != CV_8UC3) return kLargeError;
+  if (tpl.w > screen.cols || tpl.h > screen.rows) return kLargeError;
+
+  int x1 = 0;
+  int y1 = 0;
+  int x2 = screen.cols;
+  int y2 = screen.rows;
+  if (region) {
+    x1 = std::max(0, (*region)[0]);
+    y1 = std::max(0, (*region)[1]);
+    x2 = std::min(screen.cols, (*region)[2]);
+    y2 = std::min(screen.rows, (*region)[3]);
+  }
+  if (x2 <= x1 || y2 <= y1) return kLargeError;
+  const cv::Mat crop = screen(cv::Rect(x1, y1, x2 - x1, y2 - y1));
+  if (tpl.w > crop.cols || tpl.h > crop.rows) return kLargeError;
+
+  double best = kLargeError;
+  const int max_oy = crop.rows - tpl.h;
+  const int max_ox = crop.cols - tpl.w;
+  for (int oy = 0; oy <= max_oy; ++oy) {
+    for (int ox = 0; ox <= max_ox; ++ox) {
+      long long sum = 0;
+      int count = 0;
+      for (int y = 0; y < tpl.h; ++y) {
+        const uchar* mp = tpl.mask.ptr<uchar>(y);
+        const cv::Vec3b* tp = tpl.img.ptr<cv::Vec3b>(y);
+        const cv::Vec3b* sp = crop.ptr<cv::Vec3b>(oy + y) + ox;
+        for (int x = 0; x < tpl.w; ++x) {
+          if (mp[x] < 128) continue;
+          sum += std::abs(static_cast<int>(tp[x][0]) - static_cast<int>(sp[x][0]));
+          sum += std::abs(static_cast<int>(tp[x][1]) - static_cast<int>(sp[x][1]));
+          sum += std::abs(static_cast<int>(tp[x][2]) - static_cast<int>(sp[x][2]));
+          count += 3;
+        }
+      }
+      if (count == 0) continue;
+      const double err = static_cast<double>(sum) / static_cast<double>(count);
+      if (err < best) best = err;
+    }
+  }
+  return best;
+}
+
 std::optional<Match> Vision::find_impl(const cv::Mat& screen, const std::string& name,
                                        std::optional<double> threshold,
                                        std::optional<Region> region, bool use_cache) {

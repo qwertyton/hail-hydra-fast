@@ -1,6 +1,7 @@
 #include "core/utf8.h"
 
 #include <windows.h>
+#include <share.h>
 
 #include <chrono>
 #include <cstdio>
@@ -72,8 +73,8 @@ std::string path_to_utf8(const std::filesystem::path& path) {
 }
 
 std::string read_file_bytes(const std::filesystem::path& path) {
-  FILE* fh = nullptr;
-  if (_wfopen_s(&fh, path.wstring().c_str(), L"rb") != 0 || fh == nullptr) {
+  FILE* fh = _wfsopen(path.wstring().c_str(), L"rb", _SH_DENYNO);
+  if (fh == nullptr) {
     throw std::runtime_error("cannot open file: " + path_to_utf8(path));
   }
   std::string data;

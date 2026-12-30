@@ -358,15 +358,16 @@ void HarvestController::poll_log() {
   if (has_log_signature_ && log_signature_path_ == *path && log_signature_mtime_ == mtime) {
     return;
   }
-  has_log_signature_ = true;
-  log_signature_path_ = *path;
-  log_signature_mtime_ = mtime;
   std::string bytes;
   try {
     bytes = read_file_bytes(*path);
   } catch (...) {
     return;
   }
+  if (bytes.empty()) return;
+  has_log_signature_ = true;
+  log_signature_path_ = *path;
+  log_signature_mtime_ = mtime;
   const std::string text = utf8_lossy(bytes);
   const auto lines = tail_lines(text, 80);
   set_log(join_strings(lines, "\n"));

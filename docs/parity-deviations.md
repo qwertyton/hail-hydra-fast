@@ -34,6 +34,148 @@
 6. `HarvestConfig.from_dict`: `nav_templates.tab/start` ที่ไม่ใช่ dict (และไม่ใช่ null) จะถูกแทนที่ด้วย
    สตริง; ค่าใน `stop_templates` เก็บตาม `str(x)` เดิม (มีช่องว่างหน้า/หลังได้) โดยกรองด้วย `str(x).strip()`
 
+## Post-release bug fixes (intentionally deviating from Python)
+
+รายการที่แก้หลัง release เพราะเป็นบั๊กจริงในเกม (ไม่ใช่ quirk ที่ต้องคงไว้):
+
+- **2026-12-30 — บอทค้างหน้า Life Jobs ไม่กด `เริ่มรวบรวม` ซ้ำเมื่อ tap แรกถูกกลืน**
+  - อาการ: worker log มี `tap nav/start_collect ...` และ `กดเริ่มเก็บเกี่ยวครั้งที่ 1` แล้ว
+    แต่หน้าจอเกมยังอยู่ที่ Life Jobs (บางครั้งมี tooltip ไอเทมเปิดค้างอยู่) จนผู้ใช้ต้องกดหยุดเอง
+  - สาเหตุ:
+    1. หลัง tap ไอเทม บอทกด `start` ต่อทันทีโดยไม่รอ `item_tap_delay` ให้ panel/tooltip ของเกมเปิดเสร็จ
+       ทำให้ tap `start` ถูกเกมเมิน
+    2. เมื่อ `attempt_active == true` และยังเห็น `start` บนจอ (`left_start_screen == false`)
+       ลูปเดิมวน `sleep 0.2; continue` ตลอดไปโดยไม่ลองกด `start` ซ้ำอีกเลย
+  - แก้ใน `src/harvest/logic.cpp`:
+    - หลัง tap ไอเทม ตั้ง cooldown ของ `start` เพิ่มเป็น `item_tap_delay` (ให้ UI นิ่งก่อน)
+    - ถ้าปุ่ม `start` ยังอยู่หลังพ้นเวลา `max(0.5s, start_cooldown)` ให้ log warning
+      `ปุ่มเริ่มยังแสดงอยู่หลังกด -> ลองกดเริ่มเก็บเกี่ยวซ้ำ (รอบที่ N)` แล้วกด `start` ซ้ำ
+      โดยไม่เพิ่ม `cycles` และไม่ tap ไอเทมซ้ำ
+  - เทสต์: `tests/test_harvest_mode.cpp` — `Harvest loop: retries start tap when start screen does not change`
+  - หมายเหตุ: Python reference (`D:\project\hail-hydra\modes\harvest\logic.py`) ยังมีบั๊กเดิมตาม SPEC §1.4 (ไม่ได้แก้ไฟล์ reference)
+
+- **2026-12-30 — บอทเลือก item ผิด/ไม่เลือกตาม config และตั้งจำนวนรวบรวมแค่ 1 ครั้ง**
+  - อาการ 1: ตั้ง `selected_item` เป็น `collect/herb_02` แต่ log ไปกด `start` ด้วย item เดิมที่ถูกเลือกอยู่
+  - สาเหตุ 1: template `items/<category>/<item>.png` ถูกแคปจากไอคอน preview ขนาด 95x95
+    ไม่ใช่ช่อง item ใน grid ที่เล็กกว่า ทำให้ match เฉพาะ preview ของ item ที่เลือกอยู่
+    และโค้ดเดิมยังกด `start` ต่อแม้หา item เป้าหมายไม่เจอ
+  - แก้ 1:
+    - เพิ่ม `Vision::find_scaled()` (resize template ก่อน match) และ `HarvestVision::find_scaled()`
+    - `HarvestBot::_h_find_item()` ค้น item แบบ scaled (0.86/0.88/0.90) ในบริเวณ grid
+      (`12–42%` ความกว้าง, `17–80%` ความสูง) ก่อน แล้วจึง fallback ไป `_h_find()`
+    - ถ้ายังไม่เจอ item เป้าหมาย **ห้ามกด start** และ log warning รอจนเลือก item ได้ก่อน
+  - อาการ 2: popup ยืนยันรวบรวมมีช่องจำนวนครั้ง (`- 1 +`) แต่บอทกดยืนยันที่จำนวน 1 ทุกครั้ง
+  - แก้ 2: เมื่อเจอ `nav/confirm_gather` บอทจะกดปุ่ม `+` (ตำแหน่งอ้างอิงจาก match ของปุ่มยืนยัน)
+    จนปุ่มเป็นสีเทา/disabled ซึ่งคือจำนวนสูงสุดที่ Vitality เหลือแบบหารลงตัว
+    (เช่น `10/420` → ปุ่ม `+` ถึง 42) แล้วจึงกดยืนยัน
+  - เทสต์:
+    - `tests/test_harvest_mode.cpp` — `Harvest loop: does not press start before configured item is selected`
+    - `tests/test_vision.cpp` — `Vision find_scaled resizes template before matching`
+
+- **2026-12-30 — เริ่มงานใหม่ขณะตัวละครยืนอยู่ที่จุดเก็บเกี่ยว บอทไม่ย้อนไปเลือก item ที่ Life Jobs**
+  - อาการ: กดเริ่ม harvest ใหม่ตอนอยู่ในเกมแล้ว (ยังยืนอยู่ที่จุดเก็บเกี่ยว) log จะเข้า
+    `tap nav/gather_prompt` → `tap nav/confirm_gather` ทันทีทั้งที่ `cycles = 0`
+    ไม่ย้อนไปเปิดเมนู → Life Jobs → เลือก item ตาม config
+  - สาเหตุ: handler ของ `gather_prompt` / `confirm_gather` ทำงานแม้ `attempt_active == false`
+    ทำให้ prompt ที่ค้างอยู่บนแปลงถูกตีความเป็นงาน harvest ใหม่
+  - แก้: ประมวลผล `gather_prompt` / `confirm_gather` เฉพาะตอน `attempt_active == true`
+    (หลังกด `start` จาก Life Jobs แล้วเท่านั้น) ช่วงก่อนเริ่มจะเดินเส้นทาง
+    `menu_open → life_jobs → tab → item → start` ตามปกติ
+  - เทสต์: `tests/test_harvest_mode.cpp` — `Harvest loop: ignores field gather prompt before selecting item from Life Jobs`
+
+- **2026-12-30 — กด `start` แล้วบอทกด `gather_prompt` ทันทีระหว่างตัวละครยังเดินไปจุดเก็บเกี่ยว**
+  - อาการ: log มี `tap nav/start_collect` แล้วอีก 1 วินาทีมี `tap nav/gather_prompt` ทันที
+    ทั้งที่ตัวละครยังเดินอยู่ (template เป็นป้ายลอยในโลกซึ่งเห็นได้ระหว่างเดิน)
+  - แก้: หลังกด `start` บอทจะรอก่อนจะแตะ `gather_prompt` ครั้งแรกของรอบ:
+    - เว้นช่วง walk grace ตาม `start_cooldown` (ค่าเริ่มต้น 3 วิ)
+    - ต้องเห็นตำแหน่ง match ของ `gather_prompt` นิ่งติดกัน 3 เฟรม (ขยับไม่เกิน 16px)
+    - มี fallback 8 วิ กันกรณีป้ายหลายอันกระโดดไปมา ไม่ให้ลูปค้าง
+    - หลังแตะ `gather_prompt` ครั้งแรกแล้ว รอบเก็บถัดไประหว่าง attempt เดิมไม่ต้องรอ stabilization ซ้ำ
+  - เทสต์: ปรับ `tests/test_harvest_mode.cpp` ให้ `gather_prompt` ปรากฏต่อเนื่องก่อนถูกแตะ
+
+- **2026-12-30 — `nav/gather_prompt` จับป้ายไอเทมอื่นไม่ได้ (เช่น สมุนไพรสีขาว) ทำให้บอทไม่เก็บ**
+  - อาการ: เลือก `collect/herb_02` แล้วกดเริ่ม บอทเดินถึงจุดแต่ไม่มี `tap nav/gather_prompt`
+    เพราะ template เดิมเป็นภาพป้าย Green Herb (ใบเขียว) ทั้งก้อน ได้คะแนนเพียง ~0.74 (< 0.85)
+  - แก้: ใช้ template เฉพาะ **กรอบสีทองด้านซ้ายของป้าย** (ครอป 14x44 จากคอลัมน์ซ้ายสุดของ template เดิม)
+    ทำให้ไม่ผูกกับไอคอน/ชื่อไอเทม — ทดสอบได้คะแนน ~0.94 กับป้ายสมุนไพรสีขาว และ 1.00 กับป้าย Green Herb
+  - เก็บเป็น override ใน `resources/harvest_templates/nav/gather_prompt.png` และอัปเดต
+    `scripts/sync-assets.ps1` ให้คัดลอกทับ `dist/modes/harvest/templates` ตอน sync/package
+    (ไม่แก้ไฟล์ reference `D:\project\hail-hydra`)
+  - เทสต์: `tests/test_template_health.cpp` — `template health: gather_prompt golden frame matches multiple item labels`
+    (ใช้ fixture `tests/fixtures/screenshots/gather_prompt_white_herb.png` + `harvest_after_confirm.png`)
+    - ปรับ threshold ของ `nav/gather_prompt.json` เป็น `0.75` เพราะฉากหิมะกรอบทองได้ ~0.81 (เดิม 0.85 ทำให้ไม่กดเก็บ)
+    - ลด `kMaxGlyphError` เป็น 45 และเพิ่ม fixture `gather_prompt_snow_herb.png` ในเทสต์
+    - เปลี่ยน override `nav/menu_open.png` เป็น template เดียวกับ `menu_open_btn` + sidecar region/threshold เดิม
+      เพราะ template เดิมใน harvest ได้คะแนนเพียง ~0.82 ในฉากหิมะ (threshold 0.82 พอดี) ทำให้บอทยืนนิ่งเป็นนาทีก่อนกดเมนู
+
+- **2026-12-30 — template กรอบทองไป match ป้ายไอเทมอื่นที่อยู่ใกล้เคียง แล้วบอทกดผิดป้าย**
+  - อาการ: ในบริเวณเดียวกันมีหลายป้ายลอย เช่น `สมุนไพรสีขาว` กับ `แร่ EnhanceLv.1`
+    ทำให้ `find` ตัวเดียวเลือกป้ายอื่นตามคะแนนกรอบทอง
+  - แก้:
+    - เปลี่ยนการหาป้ายจาก `find` เป็น `find_all` (`HarvestVision::find_all` / `Vision::find_all`) เพื่อได้ candidate ทุกป้าย
+    - สร้าง **glyph ไอคอนไอเทม** 26 แบบจาก template `items/**` โดยลบพื้นหลังการ์ดสีฟ้า/สีเทาออก
+      เก็บใน `resources/harvest_templates/label_icons/<category>/<name>.png`
+    - เพิ่ม `Vision::glyph_error()` วัดค่าเฉลี่ยผลต่างสี (0–255) ของ glyph ในบริเวณป้ายแต่ละ candidate
+      แล้วเลือกเฉพาะป้ายที่ error ≤ 52 และต่ำสุด (ทดสอบจริง: herb_02 ~39 vs ป้าย herb_01 ~59–67)
+    - ถ้าเจอป้ายกรอบทองแต่ไม่มีป้ายของ item ที่เลือก จะข้ามและ log warning
+      `พบป้าย gather_prompt N ป้าย แต่ไม่ใช่ของ '...' (ข้ามป้ายไอเทมอื่น)`
+  - เทสต์:
+    - `tests/test_harvest_mode.cpp` — เลือกป้ายที่ glyph ตรงกับ item และไม่กดป้ายที่ผิด
+    - `tests/test_template_health.cpp` — `gather label glyph matching identifies the selected item`
+
+- **2026-12-30 — หลังยืนยันจำนวนรวบรวมสูงสุด ให้รอ auto-gather เงียบๆ จน Vitality เหลือน้อยกว่าค่าใช้ต่อครั้ง**
+  - อาการ: หลังกดยืนยัน (`รวบรวม`) เกมจะเก็บเกี่ยวอัตโนมัติเองหลายรอบ แต่บอทยังวนไปกด `gather_prompt` / `confirm_gather` ระหว่างนั้น
+  - แก้:
+    - เพิ่ม `HarvestOcr` seam + ส่ง `OcrEngine` จาก worker เข้า `HarvestBot`
+    - ตอนเจอ popup ยืนยัน อ่านบรรทัด `ใช้ Vitality: <cost>/<remain>` ด้วย OCR เพื่อเก็บค่าใช้ Vitality ต่อการเก็บ 1 ครั้ง
+    - หลังกดยืนยัน ให้เข้าสถานะ `auto_gathering` และ **ไม่กดอะไรเลย** (ข้าม prompt/confirm/popup ทั้งหมด) จนกว่า OCR HUD `Vitality ที่เหลือ: N` จะได้ `N < cost`
+    - เมื่อ Vitality ไม่พอแล้ว log `Vitality เหลือ N < ค่าใช้ต่อครั้ง C -> จบการเก็บเกี่ยวอัตโนมัติ` และหยุดงาน harvest
+  - เทสต์: `tests/test_harvest_mode.cpp` — `Harvest loop: waits without tapping until Vitality is below per-gather cost`
+
+- **2026-12-30 — GUI log Harvest หายระหว่าง worker ทำงาน แล้วกลับมาเมื่อกดหยุด**
+  - อาการ: กดเริ่ม Harvest แล้วช่อง log ว่าง/หายไปตลอดที่ worker รัน พอกดหยุด log จึงกลับมา
+  - สาเหตุ: worker เปิดไฟล์ log ค้างไว้ (`_wfopen_s`) และ GUI อ่านไฟล์ด้วย `_wfopen_s` อีกprocess
+    ทำให้เปิดไฟล์ร่วมกันไม่ได้; ตอน worker สร้างไฟล์วันใหม่ที่ยังว่าง GUI อ่านได้ค่าว่างแล้ว `set_log("")`
+    หลัง worker เขียนต่อ GUI อ่านไม่ได้จนกว่า worker จะปิดไฟล์
+  - แก้:
+    - เปิดไฟล์ log/อ่านไฟล์ด้วย `_wfsopen(..., _SH_DENYNO)` ใน `core::Logger` และ `core::read_file_bytes`
+    - `HarvestController::poll_log()` อัปเดต signature หลังอ่านสำเร็จเท่านั้น และไม่ล้าง log เดิมถ้าไฟล์ยังว่าง
+  - เทสต์: `tests/test_core.cpp` — `Logger file stays readable while open (GUI live harvest log)`
+
+- **2026-12-30 — Vitality เก็บเกี่ยวหมดแล้วให้เปลี่ยนบัญชี/id ต่อเหมือน Quest**
+  - อาการ: เมื่อ Vitality เหลือน้อยกว่าค่าใช้ต่อครั้ง บอทหยุดทำงานทันที ไม่เปลี่ยนไปบัญชีถัดไป
+  - แก้:
+    - `HarvestBot` เก็บ flag `vitality_exhausted()` เมื่อจบเพราะ Vitality ไม่พอ (หรือกลับหน้า Life Jobs หลัง auto-gather)
+    - `harvest-worker` วนหลายบัญชี: เมื่อ `vitality_exhausted()` จะเรียก `RagnarokBot::start_account_switch(nullopt, "harvest_vitality")`
+      บน Harvest accounts/state (`modes/harvest/accounts.*`, `modes/harvest/state.json`) แล้วรัน `task_login` ต่อจนเข้าบัญชีใหม่สำเร็จ จากนั้นเริ่ม `task_harvest` รอบใหม่
+    - `RagnarokBot::task_login` รองรับการ resume switch ที่ค้างอยู่ (`login_started = _switch_phase.has_value()`)
+      ไม่ return ทันทีเพราะหน้าจอยังเป็น in-game
+    - ถ้าไม่มีบัญชีถัดไป จะจบ worker ตามปกติ (เหมือน Quest เมื่อครบทุกบัญชี)
+    - ตรวจ Vitality ที่ HUD ระหว่าง attempt ด้วย: ถ้า Vitality < ค่าใช้ต่อครั้งตั้งแต่ต้น (เช่น เริ่มตอนแต้ม 0/1)
+      จะ mark `vitality_exhausted_` แล้วสลับบัญชีทันที ไม่รอให้กด start สำเร็จหรือเปิด popup
+      - OCR HUD จะรับเฉพาะบรรทัดที่มีคำว่า `Vitality`/`vit`/`เหลือ` เท่านั้น (กันตัวเลขอื่นเช่น `4/14` หน้า Life Jobs ถูกอ่านเป็นแต้ม)
+      - จะเริ่มเช็คหลังออกจากหน้า Life Jobs (`!start_m`) และพ้น walk grace (`start_cooldown`) แล้วเท่านั้น
+    - กรณี start แล้วกลับหน้า Life Jobs โดยไม่เคยยืนยันการเก็บเลย (`!attempt_had_confirm`) ถือว่าหมดแต้มและสลับบัญชีเช่นกัน
+    - `RagnarokBot::handle_return_to_login()` ปิดหน้าจอย่อยที่ค้างอยู่ (เช่น Life Jobs) ด้วย template `generic_back_arrow`
+      ก่อนไปเปิดเมนู ≡ เพื่อ logout; เดิมจะค้างเงียบๆ อยู่หน้า Life Jobs เพราะไม่เจอ `menu_open_btn`
+    - ปิด notice/event popup ในโหมด Harvest เหมือน Quest: เช็ค `handle_popups` ก่อน `handle_login_flow`
+      ใน `task_login`, ก่อนเริ่ม処理หน้า Life Jobs ตอน `attempt_active == false`, และระหว่าง `auto_gathering`
+      (notice X ของหน้าประกาศใช้ template `popup_close` เดิมได้)
+    - ลำดับใน `task_login`: เรียก `handle_return_to_login` ก่อน `handle_popups` เพื่อให้ปุ่ม `logout_confirm_btn` ("ยืนยัน")
+      ถูกกดก่อน — สำคัญเพราะปุ่ม X ของกล่องยืนยันออกเกมก็ match `popup_close` เหมือนกัน
+      (เคยทำให้บอทกดปิดกล่องยืนยันแล้ววนกลับมาเปิดใหม่ไม่จบ)
+    - เพิ่ม guard 2 วินาทีหลังแตะเปิดเมนู ≡ / ปุ่มตั้งค่า / fallback เปิดเมนูใน `handle_return_to_login`
+      กันแทปซ้ำระหว่าง animation เมนูยังเปิดไม่เสร็จ (เดิมสลับเปิด-ปิดเมนูวนไม่จบทำให้เปลี่ยน id ไม่ได้)
+    - `task_login` ตรวจ first-run เหมือน `task_quest`: ถ้า Harvest state ถูกรีเซ็ต/ยังไม่มี (`current_index < 0`)
+      และมีบัญชี Harvest อยู่ จะเรียก `start_account_switch(0, "first_run")` ทันทีแม้เกมจะอยู่ในเกมแล้ว
+      เพื่อ logout แล้วเริ่มบัญชี #1 ใหม่
+    - เมื่อ Vitality หมด ให้เรียก `RagnarokBot::mark_current_account_done("harvest_done")` เพิ่ม id ปัจจุบันลง `done_ids`
+      ก่อนสลับบัญชี ทำให้ GUI แท็บ Accounts อัปเดตสถานะ "เสร็จแล้ว" และแถบความคืบหน้าอัปเดตเหมือน Quest
+  - เทสต์:
+    - `tests/test_harvest_mode.cpp` — ตรวจ `vitality_exhausted()` หลัง Vitality หมด + `Harvest loop: detects already exhausted Vitality right after start`
+    - `tests/test_automation_login_layout.cpp` — สลับจาก `harv_id` ไป `next_id` แล้ว login ต่อสำเร็จโดยไม่แตะ state/accounts ของ Quest
+      + `harvest login reset state starts again from account #1 even when in game`
+
 ## Build / environment deviations
 
 | # | จุด | SPEC | ที่ทำจริง | เหตุผล |

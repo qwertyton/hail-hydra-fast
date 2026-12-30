@@ -98,6 +98,19 @@ class Vision {
                             std::optional<double> threshold = std::nullopt,
                             std::optional<Region> region = std::nullopt);
 
+  // Same as find() but resizes the template by `scale` first. Harvest uses
+  // this to match the smaller item-grid icons from templates captured on the
+  // larger item-detail preview.
+  std::optional<Match> find_scaled(const cv::Mat& screen, const std::string& name, double scale,
+                                   std::optional<double> threshold = std::nullopt,
+                                   std::optional<Region> region = std::nullopt);
+
+  // Mean absolute BGR error (0..255) of a masked glyph template best aligned
+  // inside `region` (used to verify which floating item label matches the
+  // selected harvest item). Returns a large value when it cannot be evaluated.
+  double glyph_error(const cv::Mat& screen, const std::string& name,
+                     std::optional<Region> region = std::nullopt);
+
   // Priority search: iterate `names` in order, first hit wins (Python find_any).
   // With optimization enabled the individual template matches are computed in
   // parallel, but the returned match is still the first name in input order.

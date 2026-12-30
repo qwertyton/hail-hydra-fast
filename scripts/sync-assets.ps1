@@ -116,6 +116,24 @@ if (Test-Path -LiteralPath $overrideRoot -PathType Container) {
     Write-Step "template overrides applied ($overrideCount files)"
 }
 
+# Harvest template overrides (e.g. item-agnostic golden gather-prompt frame).
+$harvestOverrideRoot = Join-Path $repoRoot 'resources\harvest_templates'
+if (Test-Path -LiteralPath $harvestOverrideRoot -PathType Container) {
+    $harvestOverrideCount = 0
+    Get-ChildItem -LiteralPath $harvestOverrideRoot -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($harvestOverrideRoot.Length).TrimStart('\', '/')
+        $target = Join-Path $Dest (Join-Path 'modes\harvest\templates' $rel)
+        $parent = Split-Path -Parent $target
+        if (-not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Force -Path $parent | Out-Null
+        }
+        Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+        $harvestOverrideCount++
+        $total++
+    }
+    Write-Step "harvest template overrides applied ($harvestOverrideCount files)"
+}
+
 # dist\config.json is generated from canonical defaults, never copied from the
 # reference project (the live config.json may contain personal settings).
 $configPath = Join-Path $Dest 'config.json'

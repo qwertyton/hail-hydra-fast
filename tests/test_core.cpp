@@ -4,6 +4,7 @@
 #include "core/config.h"
 #include "core/imgio.h"
 #include "core/json_util.h"
+#include "core/logging.h"
 #include "core/paths.h"
 #include "core/state.h"
 #include "core/utf8.h"
@@ -420,4 +421,17 @@ TEST_CASE("state/config/accounts can live beside a Thai exe path") {
   CHECK(load_state()["current_id"] == "someone");
   save_accounts({Account{"n", "id", "pw", ""}});
   CHECK(load_accounts().size() == 1);
+}
+
+TEST_CASE("Logger file stays readable while open (GUI live harvest log)") {
+  testutil::TempDir tmp;
+  Logger log;
+  const fs::path path = tmp.path / "logs" / "harvest_20261230.log";
+  log.configure_file(path, false);
+  log.info("bot.harvest", "สวัสดี live log");
+  const std::string live = read_file_bytes(path);
+  CHECK(live.find("สวัสดี live log") != std::string::npos);
+  log.warning("bot.harvest", "line 2");
+  CHECK(read_file_bytes(path).find("line 2") != std::string::npos);
+  log.close_file();
 }

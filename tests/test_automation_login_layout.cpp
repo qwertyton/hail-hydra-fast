@@ -147,11 +147,38 @@ TEST_CASE("login layout: char select can continue via char_continue_btn fallback
   CHECK_FALSE(f.bot->handle_return_to_login(screen));
 }
 
+TEST_CASE("login return confirms logout instead of closing it as popup_close") {
+  LoginFixture f;
+  f.vision.matches[LOGOUT_CONFIRM_BTN_TEMPLATE] =
+      Match{LOGOUT_CONFIRM_BTN_TEMPLATE, 0.99, 842, 604, 306, 87};
+  f.vision.matches["popup_close"] = Match{"popup_close", 0.99, 1160, 190, 48, 48};
+  f.make();
+  f.bot->_switch_phase = "goto_login";
+  const cv::Mat screen = cv::Mat(900, 1600, CV_8UC3, cv::Scalar(10, 20, 30));
+
+  REQUIRE(f.bot->handle_return_to_login(screen));
+  REQUIRE(f.device.taps.size() == 1);
+  CHECK(f.device.taps[0] == std::make_pair(995, 647));
+}
+
+TEST_CASE("login layout: return_to_login closes Life Jobs screen with back arrow") {
+  LoginFixture f;
+  f.vision.matches[GENERIC_BACK_ARROW_TEMPLATE] =
+      Match{GENERIC_BACK_ARROW_TEMPLATE, 0.97, 34, 20, 63, 55};
+  f.make();
+  f.bot->_switch_phase = "goto_login";
+  const cv::Mat screen = cv::Mat(900, 1600, CV_8UC3, cv::Scalar(10, 20, 30));
+
+  REQUIRE(f.bot->handle_return_to_login(screen));
+  REQUIRE(f.device.taps.size() == 1);
+  CHECK(f.device.taps[0] == std::make_pair(65, 47));
+}
+
 TEST_CASE("harvest login uses Harvest accounts/state isolated from Quest") {
   testbot::ScopedAppRoot root;
   const auto harvest_dir = root.tmp.path / "modes" / "harvest";
   std::filesystem::create_directories(harvest_dir);
-  write_text(harvest_dir / "accounts.txt", "harv_id,harv_pass\n");
+  write_text(harvest_dir / "accounts.txt", "harv_id,harv_pass\nnext_id,next_pass\n");
   write_text(harvest_dir / "state.json",
              R"({"current_index":0,"current_id":"harv_id","switch_phase":null})");
   write_text(root.tmp.path / "accounts.txt", "quest_id,quest_pass\n");
@@ -200,10 +227,34 @@ TEST_CASE("harvest login uses Harvest accounts/state isolated from Quest") {
   CHECK(error.empty());
   CHECK(device.input_texts == std::vector<std::string>{"harv_id", "harv_pass"});
 
-  const Json harvest_state = load_state(harvest_dir / "state.json");
+  Json harvest_state = load_state(harvest_dir / "state.json");
   CHECK(harvest_state["current_id"] == "harv_id");
   CHECK(harvest_state["last_screen"] == "in_game");
   CHECK(harvest_state["switch_phase"].is_null());
+
+  // Vitality exhausted -> mark current account done, then switch to next Harvest account.
+  bot->mark_current_account_done("harvest_done");
+  harvest_state = load_state(harvest_dir / "state.json");
+  CHECK(harvest_state["done_ids"] == Json::array({"harv_id"}));
+  CHECK(harvest_state["last_screen"] == "harvest_done");
+  REQUIRE(bot->start_account_switch(std::nullopt, "harvest_vitality"));
+  harvest_state = load_state(harvest_dir / "state.json");
+  CHECK(harvest_state["current_index"] == 1);
+  CHECK(harvest_state["current_id"] == "next_id");
+  CHECK(harvest_state["switch_phase"] == "goto_login");
+  device.input_texts.clear();
+  device.screens = {title, account, login, chars};
+  REQUIRE(bot->task_login({}, &error));
+  CHECK(device.input_texts == std::vector<std::string>{"next_id", "next_pass"});
+  harvest_state = load_state(harvest_dir / "state.json");
+  CHECK(harvest_state["current_index"] == 1);
+  CHECK(harvest_state["current_id"] == "next_id");
+  CHECK(harvest_state["last_screen"] == "in_game");
+  CHECK(harvest_state["switch_phase"].is_null());
+  bot->mark_current_account_done("harvest_done");
+  harvest_state = load_state(harvest_dir / "state.json");
+  CHECK(harvest_state["done_ids"] == Json::array({"harv_id", "next_id"}));
+
   const Json quest_state = load_state(root.tmp.path / "state.json");
   CHECK(quest_state["current_id"] == "quest_id");
   CHECK(read_text(root.tmp.path / "accounts.txt") == "quest_id,quest_pass\n");
@@ -241,6 +292,57 @@ TEST_CASE("harvest login requires Harvest accounts and skips when already in gam
   CHECK_FALSE(error.empty());
   CHECK(device.taps.empty());
   CHECK(device.input_texts.empty());
+}
+
+TEST_CASE("harvest login reset state starts again from account #1 even when in game") {
+  testbot::ScopedAppRoot root;
+  const auto harvest_dir = root.tmp.path / "modes" / "harvest";
+  std::filesystem::create_directories(harvest_dir);
+  write_text(harvest_dir / "accounts.txt", "first_id,first_pass\nsecond_id,second_pass\n");
+
+  Config cfg;
+  cfg.sleep_scale = 0.0;
+  testbot::FakeDevice device;
+  device.cfg = &cfg;
+  testbot::FakeVision vision;
+  testbot::FakeOcr ocr;
+  Logger log;
+
+  cv::Mat title(900, 1600, CV_8UC3, cv::Scalar(1, 0, 0));
+  cv::Mat account(900, 1600, CV_8UC3, cv::Scalar(2, 0, 0));
+  cv::Mat login = draw_login_screen(1600, 900, 370, 310, 480, 86);
+  login.at<cv::Vec3b>(0, 0) = cv::Vec3b(3, 0, 0);
+  cv::Mat chars(900, 1600, CV_8UC3, cv::Scalar(4, 0, 0));
+  device.screens = {title, account, login, chars};
+  for (const char* n : {TITLE_ACCOUNT_TEMPLATE, ACCOUNT_SWITCH_TEMPLATE,
+                        CHAR_CONTINUE_TEMPLATE}) {
+    vision.matches[n] = std::nullopt;
+  }
+  vision.find_fn = [](const cv::Mat& screen, const std::string& name,
+                      std::optional<double>, std::optional<BotRegion>)
+      -> std::optional<Match> {
+    if (screen.empty() || screen.type() != CV_8UC3) return std::nullopt;
+    const int marker = screen.at<cv::Vec3b>(0, 0)[0];
+    const bool match =
+        (marker == 1 && name == TITLE_ACCOUNT_TEMPLATE) ||
+        (marker == 2 && name == ACCOUNT_SWITCH_TEMPLATE) ||
+        (marker == 4 && name == CHAR_CONTINUE_TEMPLATE);
+    if (!match) return std::nullopt;
+    return Match{name, 0.95, 100, 100, 60, 24};
+  };
+
+  auto bot = std::make_unique<RagnarokBot>(device, vision, ocr, cfg, log, 12345);
+  bot->sleep_human_override = [] {};
+  bot->sleep_plain_override = [](double) {};
+  bot->set_storage_paths(harvest_dir / "state.json", harvest_dir);
+
+  std::string error;
+  REQUIRE(bot->task_login({}, &error));
+  CHECK(error.empty());
+  CHECK(device.input_texts == std::vector<std::string>{"first_id", "first_pass"});
+  const Json st = load_state(harvest_dir / "state.json");
+  CHECK(st["current_index"] == 0);
+  CHECK(st["current_id"] == "first_id");
 }
 
 TEST_CASE("login layout: falls back to 1600x900 points when template-only screen") {

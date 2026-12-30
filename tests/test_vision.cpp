@@ -8,6 +8,7 @@
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -306,6 +307,28 @@ TEST_CASE("Vision annotate draws green box and label") {
   CHECK(annotated.at<cv::Vec3b>(m->y, m->x + 10) == cv::Vec3b(0, 220, 0));
   // Image outside box is unchanged.
   CHECK(annotated.at<cv::Vec3b>(10, 10) == img->at<cv::Vec3b>(10, 10));
+}
+
+TEST_CASE("Vision find_scaled resizes template before matching") {
+  testutil::TempDir tmp;
+  cv::Mat tpl(100, 100, CV_8UC3);
+  cv::randu(tpl, cv::Scalar(0, 0, 0), cv::Scalar(255, 255, 255));
+  REQUIRE(cv::imwrite((tmp.path / "scaled_tpl.png").string(), tpl));
+
+  cv::Mat scaled;
+  cv::resize(tpl, scaled, cv::Size(88, 88), 0.0, 0.0, cv::INTER_AREA);
+  cv::Mat screen(300, 400, CV_8UC3, cv::Scalar(32, 32, 32));
+  scaled.copyTo(screen(cv::Rect(120, 90, 88, 88)));
+
+  Vision vision(tmp.path, 0.82);
+  const auto m = vision.find_scaled(screen, "scaled_tpl", 0.88, 0.8,
+                                    Vision::Region{50, 50, 300, 250});
+  REQUIRE(m.has_value());
+  CHECK(m->score > 0.99);
+  CHECK(m->x == 120);
+  CHECK(m->y == 90);
+  CHECK(m->w == 88);
+  CHECK(m->h == 88);
 }
 
 TEST_CASE("Vision wait_for polls grab until match or timeout") {

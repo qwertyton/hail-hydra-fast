@@ -204,6 +204,21 @@ class VisionHarvestAdapter : public HarvestVision {
   std::optional<Match> find(const cv::Mat& screen, const std::string& name) override {
     return vision_.find(screen, name);
   }
+  std::optional<Match> find_scaled(const cv::Mat& screen, const std::string& name, double scale,
+                                   double threshold, int x1, int y1, int x2, int y2) override {
+    Vision::Region region{x1, y1, x2, y2};
+    return vision_.find_scaled(screen, name, scale, threshold, region);
+  }
+  std::vector<Match> find_all(const cv::Mat& screen, const std::string& name, int x1, int y1,
+                              int x2, int y2, int limit) override {
+    Vision::Region region{x1, y1, x2, y2};
+    return vision_.find_all(screen, name, std::nullopt, region, limit, 0.3);
+  }
+  double glyph_error(const cv::Mat& screen, const std::string& name, int x1, int y1, int x2,
+                     int y2) override {
+    Vision::Region region{x1, y1, x2, y2};
+    return vision_.glyph_error(screen, name, region);
+  }
   std::optional<std::pair<int, int>> click_offset(const std::string& name) override {
     return vision_.click_offset(name);
   }
@@ -211,6 +226,15 @@ class VisionHarvestAdapter : public HarvestVision {
 
  private:
   Vision& vision_;
+};
+
+class OcrHarvestAdapter : public HarvestOcr {
+ public:
+  explicit OcrHarvestAdapter(OcrEngine& engine) : engine_(engine) {}
+  std::vector<OcrLine> recognize(const cv::Mat& image) override { return engine_.recognize(image); }
+
+ private:
+  OcrEngine& engine_;
 };
 
 Json opt_json_str(const std::optional<std::string>& value) {
@@ -409,6 +433,8 @@ int worker_main(const std::vector<std::string>& argv) {
   std::unique_ptr<MumuHarvestDevice> device_adapter;
   std::unique_ptr<VisionHarvestAdapter> base_adapter;
   std::unique_ptr<VisionHarvestAdapter> harvest_adapter;
+  std::unique_ptr<OcrEngine> harvest_ocr_engine;
+  std::unique_ptr<OcrHarvestAdapter> harvest_ocr_adapter;
   std::unique_ptr<RagnarokBot> login_bot;
   std::unique_ptr<HarvestBot> bot;
 
@@ -433,6 +459,8 @@ int worker_main(const std::vector<std::string>& argv) {
     device_adapter = std::make_unique<MumuHarvestDevice>(*dev);
     base_adapter = std::make_unique<VisionHarvestAdapter>(*base_vision);
     harvest_adapter = std::make_unique<VisionHarvestAdapter>(*harvest_vision);
+    harvest_ocr_engine = std::make_unique<OcrEngine>(base_cfg->ocr_backend);
+    harvest_ocr_adapter = std::make_unique<OcrHarvestAdapter>(*harvest_ocr_engine);
 
     // Login with Harvest-owned accounts/state just like Quest before starting
     // to harvest. If the game is already in-game this is a no-op.
@@ -467,24 +495,54 @@ int worker_main(const std::vector<std::string>& argv) {
         throw std::runtime_error("_StatusWriter.update() takes 1 positional argument but 2 were given");
       };
       bot = std::make_unique<HarvestBot>(*device_adapter, *base_adapter, *base_cfg,
-                                         *harvest_adapter, hcfg, rejecting_status_cb);
+                                         *harvest_adapter, hcfg, rejecting_status_cb,
+                                         harvest_ocr_adapter.get());
       std::optional<int> max_cycles;
       if (!hcfg.continuous) max_cycles = std::max(1, hcfg.max_cycles);
-      {
-        Json changes = Json::object();
-        changes["state"] = "running";
-        changes["message"] = "เริ่มเก็บเกี่ยว: " + item->label;
-        changes["cycles"] = 0;
-        status.update(changes);
+      int total_cycles = 0;
+      while (!stop_requested(paths)) {
+        {
+          Json changes = Json::object();
+          changes["state"] = "running";
+          changes["message"] = "เริ่มเก็บเกี่ยว: " + item->label;
+          changes["cycles"] = total_cycles;
+          status.update(changes);
+        }
+        const int cycles =
+            bot->task_harvest(max_cycles, [&paths]() { return stop_requested(paths); });
+        total_cycles += cycles;
+        if (stop_requested(paths)) break;
+        if (!bot->vitality_exhausted()) break;
+
+        // Vitality exhausted -> mark this Harvest account done (so GUI
+        // Accounts status/progress updates like Quest) then switch account.
+        login_bot->mark_current_account_done("harvest_done");
+        {
+          Json changes = Json::object();
+          changes["state"] = "connecting";
+          changes["message"] = "Vitality หมด -> กำลังเปลี่ยนบัญชี Harvest...";
+          changes["cycles"] = total_cycles;
+          status.update(changes);
+        }
+        if (!login_bot->start_account_switch(std::nullopt, "harvest_vitality")) {
+          log.info("bot.harvest", "ไม่พบบัญชี Harvest ถัดไป -> จบการเก็บเกี่ยว");
+          break;
+        }
+        std::string switch_error;
+        if (!login_bot->task_login([&paths]() { return stop_requested(paths); },
+                                   &switch_error)) {
+          if (stop_requested(paths)) break;
+          throw std::runtime_error(
+              "สลับบัญชี Harvest ไม่สำเร็จ: " +
+              (switch_error.empty() ? std::string("unknown error") : switch_error));
+        }
       }
-      const int cycles =
-          bot->task_harvest(max_cycles, [&paths]() { return stop_requested(paths); });
-      final_message = "จบการทำงาน (กดเริ่มเก็บเกี่ยว " + std::to_string(cycles) + " ครั้ง)";
+      final_message = "จบการทำงาน (กดเริ่มเก็บเกี่ยว " + std::to_string(total_cycles) + " ครั้ง)";
       {
         Json changes = Json::object();
         changes["state"] = "stopped";
         changes["message"] = final_message;
-        changes["cycles"] = cycles;
+        changes["cycles"] = total_cycles;
         status.update(changes);
       }
     }

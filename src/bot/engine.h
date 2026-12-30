@@ -102,6 +102,7 @@ class RagnarokBot {
   int _title_wait = 0;
   double _restart_guard_until = 0.0;
   double _server_select_guard_until = 0.0;
+  double _return_login_menu_guard_until = 0.0;
   bool _item_qty_maxed = false;        // ป็อปอัป "เลือกจำนวน": กด MAX แล้วหรือยัง (ขั้นถัดไปคือยืนยัน)
   double _item_qty_guard_until = 0.0;  // กันกดยืนยันซ้ำระหว่างป็อปอัปกำลังปิด
   std::optional<std::string> _class_check_stage;  // None | "opening"
@@ -159,6 +160,8 @@ class RagnarokBot {
   Json _load_state();
   Json _save_state(const Json& changes);
   std::vector<Account> _load_accounts();
+  // Marks the active account in done_ids (uses the active storage paths).
+  void mark_current_account_done(const std::string& last_screen = {});
 
   // ---- Harvest login (reuses the Quest title/login/char-select handlers) ----
   bool is_login_screen(const cv::Mat& screen);
