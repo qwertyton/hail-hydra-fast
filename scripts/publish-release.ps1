@@ -93,8 +93,12 @@ if (-not $SkipGitChecks) {
 $repo = (& gh repo view --json nameWithOwner -q .nameWithOwner).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $repo) { throw 'Cannot determine GitHub repository (gh repo view).' }
 
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 & gh release view $tag --repo $repo *> $null
-if ($LASTEXITCODE -eq 0) {
+$releaseExists = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevEap
+if ($releaseExists) {
     throw "Release $tag already exists in $repo."
 }
 
